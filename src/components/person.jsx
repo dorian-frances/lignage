@@ -18,22 +18,41 @@ export function PersonView({ app }) {
   const filled = [p.birth, p.death, p.job, p.bp, par.length, sp.length, evs.length > 3].filter(Boolean).length
   const pct = Math.round((filled / 7) * 100)
 
-  const mkField = (key, label, value, editable, hint) => (
-    { key, label, value: value || '—', editing: S.editing === key, editable, hint: editable ? (hint || 'modifier') : 'lecture seule' }
-  )
+  // `field` : propriété modifiable au clic, ou null quand la valeur est dérivée
+  // des événements (naissance, décès, parenté…) et donc en lecture seule.
+  const mkField = (slot, label, value, field, hint) => ({
+    slot, label, value: value || '—', field,
+    editing: S.editing === slot,
+    hint: field ? (hint || 'modifier') : 'lecture seule'
+  })
   const fields = [
-    mkField('name', 'nom complet', p.name, true, 'renommer'),
-    mkField('birth', 'naissance', fmt(p.birth), false),
-    mkField('bpName', 'lieu de naissance', (app.L(p.bp) || {}).name, false),
-    mkField('death', 'décès', p.death ? fmt(p.death) + ' · ' + ((app.L(p.dp) || {}).name || '—') : 'vivant·e', false),
-    mkField('age', 'âge', age(p), false),
-    mkField('job', 'profession', p.job, true, 'modifier'),
-    mkField('parentsF', 'parents', app.names(par), false),
-    mkField('sibF', 'fratrie', app.names(sib), false),
-    mkField('spF', 'conjoint·e', app.names(sp), false),
-    mkField('chF', 'enfants', app.names(ch), false),
-    mkField('lieuxF', 'lieux traversés', [...new Set(evs.map(e => e.place).filter(Boolean))].map(i => (app.L(i) || {}).name).join(', '), false)
+    mkField('name', 'nom complet', p.name, 'name', 'renommer'),
+    mkField('birth', 'naissance', fmt(p.birth), null),
+    mkField('bpName', 'lieu de naissance', (app.L(p.bp) || {}).name, null),
+    mkField('death', 'décès', p.death ? fmt(p.death) + ' · ' + ((app.L(p.dp) || {}).name || '—') : 'vivant·e', null),
+    mkField('age', 'âge', age(p), null),
+    mkField('job', 'profession', p.job, 'job', 'modifier'),
+    mkField('parentsF', 'parents', app.names(par), null),
+    mkField('sibF', 'fratrie', app.names(sib), null),
+    mkField('spF', 'conjoint·e', app.names(sp), null),
+    mkField('chF', 'enfants', app.names(ch), null),
+    mkField('lieuxF', 'lieux traversés', [...new Set(evs.map(e => e.place).filter(Boolean))].map(i => (app.L(i) || {}).name).join(', '), null)
   ]
+
+  // Édition en ligne, partagée par le titre et les lignes de la carte d'identité.
+  const editInput = (field, style) => (
+    <input
+      ref={focusRef}
+      value={S.editVal}
+      onInput={(e) => app.setState({ editVal: e.target.value })}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter') e.target.blur()
+        if (e.key === 'Escape') { e.stopPropagation(); app.cancelEdit() }
+      }}
+      onBlur={() => app.commitEdit(p.id, field)}
+      style={style}
+    />
+  )
 
   const rel = []
   par.forEach(i => rel.push([i, 'parent']))
@@ -59,7 +78,9 @@ export function PersonView({ app }) {
         <Avatar name={p.name} size={64} fontSize={20} color="var(--main)" />
         <div style="flex:1">
           <div style="display:flex;align-items:baseline;gap:12px">
-            <h1 style="margin:0;font-size:28px;font-weight:500;letter-spacing:-.03em">{p.name}</h1>
+            {S.editing === 'title'
+              ? editInput('name', 'font-size:28px;font-weight:500;letter-spacing:-.03em;color:var(--main);border-bottom:1px solid var(--main);min-width:min(100%,420px)')
+              : <h1 data-edit onClick={() => app.startEdit('title', p.name)} title="renommer" style="margin:0;font-size:28px;font-weight:500;letter-spacing:-.03em">{p.name}</h1>}
             <span style="font-size:12px;color:var(--sub)">{life(p)}</span>
           </div>
           <div style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap">
@@ -88,20 +109,15 @@ export function PersonView({ app }) {
         <section>
           <SectionLabel style="display:block;margin-bottom:10px">CARTE D'IDENTITÉ</SectionLabel>
           {fields.map(f => (
-            <div key={f.key} data-row style="display:flex;align-items:baseline;gap:10px;padding:6px 8px;cursor:default">
+            <div key={f.slot} data-row style="display:flex;align-items:baseline;gap:10px;padding:6px 8px;cursor:default">
               <span style="font-size:11px;color:var(--sub);flex:0 1 122px;min-width:78px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{f.label}</span>
               <span style="flex:1;min-width:8px;border-bottom:1px dotted var(--line);transform:translateY(-3px)"></span>
               {f.editing ? (
-                <input
-                  ref={focusRef}
-                  value={S.editVal}
-                  onInput={(e) => app.setState({ editVal: e.target.value })}
-                  onKeyDown={(e) => { if (e.key === 'Enter') e.target.blur() }}
-                  onBlur={() => app.updatePersonField(p.id, f.key, S.editVal)}
-                  style="text-align:right;font-size:12px;color:var(--main);border-bottom:1px solid var(--main);min-width:180px"
-                />
+                editInput(f.field, 'text-align:right;font-size:12px;color:var(--main);border-bottom:1px solid var(--main);min-width:180px')
+              ) : f.field ? (
+                <span data-edit onClick={() => app.startEdit(f.slot, p[f.field])} style="font-size:12px;text-align:right;flex:0 1 auto;text-wrap:pretty">{f.value}</span>
               ) : (
-                <span onClick={() => f.editable && app.setState({ editing: f.key, editVal: p[f.key] || '' })} style="font-size:12px;text-align:right;flex:0 1 auto;text-wrap:pretty">{f.value}</span>
+                <span style="font-size:12px;text-align:right;flex:0 1 auto;text-wrap:pretty">{f.value}</span>
               )}
               <Act style="flex:0 0 auto">{f.hint}</Act>
             </div>

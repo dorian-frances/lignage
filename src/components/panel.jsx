@@ -17,8 +17,21 @@ export function EventPanel({ app }) {
   const plt = (d.place || '').trim()
   const canCreateL = !!plt && !S.places.some(p => p.name.toLowerCase() === plt.toLowerCase())
 
-  const addPart = (id) => app.setState(s => ({ draft: { ...s.draft, parts: s.draft.parts.concat([[id, 'sujet']]), pq: '' } }))
+  const addPart = (id) => app.addDraftPart(id)
   const createAndAdd = () => { const id = app.createPerson(pqt); addPart(id) }
+
+  // Un événement dont les rôles ne sont pas ceux attendus n'apparaîtra nulle
+  // part dans l'arbre : on le signale avant l'enregistrement.
+  const roles = d.parts.map(p => p[1])
+  const t = (d.type || '').trim().toLowerCase()
+  const relie = t === 'naissance'
+    ? roles.includes('enfant') && (roles.includes('père') || roles.includes('mère'))
+    : t === 'mariage'
+      ? roles.filter(r => r === 'époux' || r === 'épouse').length >= 2
+      : true
+  const manque = t === 'naissance'
+    ? 'les rôles « enfant » et « père » ou « mère »'
+    : 'deux personnes avec les rôles « époux » et « épouse »'
 
   return (
     <div onClick={() => app.setState({ panelOpen: false })} style="position:fixed;inset:0;background:rgba(0,0,0,.4);display:flex;justify-content:flex-end;z-index:50">
@@ -30,10 +43,10 @@ export function EventPanel({ app }) {
 
         <div style="padding:20px;display:flex;flex-direction:column;gap:22px">
 
-          <LabeledInput label="TYPE" inputRef={focusRef} value={d.type} onInput={(e) => app.setDraft('type', e.target.value)} placeholder="naissance, mariage, décès">
+          <LabeledInput label="TYPE" inputRef={focusRef} value={d.type} onInput={(e) => app.setDraftType(e.target.value)} placeholder="naissance, mariage, décès">
             <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:9px">
               {tf.map(t => (
-                <span key={t} onClick={() => app.setDraft('type', t)} style="cursor:pointer;font-size:10px;padding:3px 8px;background:var(--subalt);color:var(--sub)"><Hl text={t} q={d.type} /></span>
+                <span key={t} onClick={() => app.setDraftType(t)} style="cursor:pointer;font-size:10px;padding:3px 8px;background:var(--subalt);color:var(--sub)"><Hl text={t} q={d.type} /></span>
               ))}
             </div>
             {badType && <div style="margin-top:8px;font-size:10px;color:var(--err);text-wrap:pretty">seuls naissance, mariage et décès sont créables pour l'instant</div>}
@@ -122,6 +135,12 @@ export function EventPanel({ app }) {
             <SectionLabel style="display:block;margin-bottom:7px">NOTE</SectionLabel>
             <textarea value={d.note} onInput={(e) => app.setDraft('note', e.target.value)} rows="3" placeholder="contexte, source, archive…" style="width:100%;border:1px solid var(--line);padding:8px;font-size:12px;resize:vertical"></textarea>
           </div>
+
+          {typeOk && d.parts.length > 0 && !relie && (
+            <div style="font-size:10px;color:var(--err);text-wrap:pretty;margin-top:-8px">
+              en l'état, cet événement n'apparaîtra pas dans l'arbre — il lui faut {manque}
+            </div>
+          )}
 
           <div style="display:flex;align-items:center;gap:18px;padding-top:4px">
             <span onClick={() => app.saveDraft()} data-active={valid ? '1' : null} style={`cursor:pointer;font-size:12px;padding:8px 16px;background:var(--subalt);color:${valid ? 'var(--main)' : 'var(--sub)'}`}>enregistrer</span>

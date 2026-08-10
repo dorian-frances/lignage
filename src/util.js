@@ -3,6 +3,21 @@
 export const EVENT_TYPES = ['naissance', 'mariage', 'décès']
 export const ROLES = ['sujet', 'enfant', 'père', 'mère', 'époux', 'épouse', 'témoin']
 
+// L'arbre est déduit des rôles, pas du type seul : une naissance ne relie
+// l'enfant à ses parents que via « enfant » + « père »/« mère », un couple
+// n'apparaît que via « époux »/« épouse ». On attribue donc le rôle
+// automatiquement selon le type et l'ordre d'ajout, plutôt que de laisser
+// « sujet » — qui ne produit aucun lien.
+const DEFAULT_ROLES = {
+  naissance: ['enfant', 'père', 'mère'],
+  mariage: ['époux', 'épouse'],
+  décès: ['défunt']
+}
+export const defaultRole = (type, i) => (DEFAULT_ROLES[(type || '').trim().toLowerCase()] || [])[i] || 'témoin'
+
+// Rôles qui font effectivement naître un lien dans l'arbre, par type.
+export const linkingRoles = (type) => DEFAULT_ROLES[(type || '').trim().toLowerCase()] || []
+
 export const ini = (n) => n ? n.split(' ').map(w => w[0]).join('').slice(0, 2).toUpperCase() : ''
 export const fmt = (d) => d ? d.split('-').join('.') : '—'
 export const yr = (d) => d ? d.slice(0, 4) : ''

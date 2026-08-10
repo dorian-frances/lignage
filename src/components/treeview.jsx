@@ -3,12 +3,11 @@ import { layoutTree, treePaths, NODE_W } from '../tree.js'
 
 export function TreeView({ app }) {
   const S = app.state
-  const helpers = {
+  const { pos, generations, width, height } = layoutTree(S.people, {
     parentsOf: (id) => app.parents(id),
     childrenOf: (id) => app.children(id),
-    spousesOf: (id) => app.spouses(id)
-  }
-  const { pos, generations, width, height } = layoutTree(S.people, helpers)
+    spousesOf: (id) => app.partners(id)
+  })
 
   const hov = S.hover
   const lit = new Set()
@@ -16,13 +15,13 @@ export function TreeView({ app }) {
     lit.add(hov)
     app.parents(hov).forEach(i => lit.add(i))
     app.children(hov).forEach(i => lit.add(i))
-    app.spouses(hov).forEach(i => lit.add(i))
+    app.partners(hov).forEach(i => lit.add(i))
     app.siblings(hov).forEach(i => lit.add(i))
   }
   const isLit = (id) => lit.has(id)
   const dimOf = (id) => hov && !lit.has(id) ? '1' : null
 
-  const paths = treePaths(pos, S.people, S.events, { ...helpers, curved: false, isLit, hover: hov })
+  const paths = treePaths(pos, S.events, { curved: false, isLit, hover: hov })
 
   return (
     <div style="padding:26px 32px 60px">

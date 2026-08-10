@@ -1,7 +1,7 @@
 import { Component } from 'preact'
 import * as db from './db.js'
 import { seedPeople, seedEvents, seedPlaces } from './seed.js'
-import { EVENT_TYPES, fmt, life, slug } from './util.js'
+import { EVENT_TYPES, fmt, life, slug, linkingRoles } from './util.js'
 import { Header } from './components/header.jsx'
 import { Sidebar } from './components/sidebar.jsx'
 import { PersonView } from './components/person.jsx'
@@ -144,6 +144,16 @@ export class App extends Component {
     })
     return out
   }
+  // Personnes à placer côte à côte dans l'arbre : les conjoints, mais aussi
+  // les parents d'un même enfant, qu'un mariage ait été saisi ou non.
+  partners(id) {
+    const out = new Set(this.spouses(id))
+    this.state.events.filter(e => e.type === 'naissance').forEach(e => {
+      const ps = e.parts.filter(p => p[1] === 'père' || p[1] === 'mère').map(p => p[0])
+      if (ps.includes(id)) ps.forEach(p => { if (p !== id) out.add(p) })
+    })
+    return [...out]
+  }
   siblings(id) {
     const ps = this.parents(id)
     if (!ps.length) return []
@@ -203,10 +213,20 @@ export class App extends Component {
     db.upsertPlace(pl)
     return pl.id
   }
-  updatePersonField(id, key, value) {
+  // `slot` identifie l'endroit édité (le titre et la ligne « nom complet »
+  // modifient le même champ depuis deux endroits distincts).
+  startEdit(slot, value) { this.setState({ editing: slot, editVal: value || '' }) }
+  cancelEdit() { this.setState({ editing: null, editVal: '' }) }
+
+  commitEdit(id, field) {
+    // Déjà annulé (échap) ou déjà validé : rien à faire.
+    if (!this.state.editing) return
+    const value = this.state.editVal.trim()
+    // Un nom vide laisserait une fiche sans identité et introuvable : on annule.
+    if (field === 'name' && !value) return this.cancelEdit()
     this.setState(s => ({
-      editing: null,
-      people: s.people.map(x => x.id === id ? { ...x, [key]: value } : x)
+      editing: null, editVal: '',
+      people: s.people.map(x => x.id === id ? { ...x, [field]: value } : x)
     }), () => {
       this.persistLocal()
       db.upsertPerson(this.P(id))
@@ -237,6 +257,33 @@ export class App extends Component {
     this.setState({ panelOpen: true, paletteOpen: false, draft: { type: '', date: '', place: '', title: '', note: '', pq: '', parts: cur } })
   }
   setDraft(k, v) { this.setState(s => ({ draft: { ...s.draft, [k]: v } })) }
+
+  // Attribue le premier rôle « utile » encore libre pour le type courant
+  // (naissance → enfant, puis père, puis mère), au lieu d'un « sujet » qui ne
+  // relierait rien.
+  addDraftPart(id) {
+    this.setState(s => {
+      const taken = new Set(s.draft.parts.map(p => p[1]))
+      const free = linkingRoles(s.draft.type).find(r => !taken.has(r))
+      return { draft: { ...s.draft, parts: s.draft.parts.concat([[id, free || 'témoin']]), pq: '' } }
+    })
+  }
+
+  // Changer de type change le vocabulaire des rôles : on ne réattribue que
+  // ceux qui n'ont plus de sens, pour ne pas écraser un choix délibéré.
+  setDraftType(type) {
+    this.setState(s => {
+      const valid = linkingRoles(type)
+      const taken = new Set(s.draft.parts.map(p => p[1]).filter(r => valid.includes(r)))
+      const parts = s.draft.parts.map(([id, role]) => {
+        if (valid.includes(role)) return [id, role]
+        const free = valid.find(r => !taken.has(r))
+        if (free) taken.add(free)
+        return [id, free || 'témoin']
+      })
+      return { draft: { ...s.draft, type, parts } }
+    })
+  }
   saveDraft() {
     const d = this.state.draft
     if (!d || !d.parts.length) return

@@ -67,29 +67,51 @@ export function layoutTree(people, { parentsOf, childrenOf, spousesOf }) {
   return { pos, gen, generations: genLevels.length, width, height }
 }
 
-// Tracés SVG : trait horizontal entre époux, descente vers chaque enfant commun.
-export function treePaths(pos, people, events, { parentsOf, childrenOf, curved, isLit, hover }) {
+// Tracés SVG : trait horizontal entre partenaires, descente vers chaque enfant.
+// Les deux sont déduits indépendamment l'un de l'autre : une naissance relie
+// l'enfant à ses parents même si aucun mariage n'a été saisi entre eux.
+export function treePaths(pos, events, { curved, isLit, hover }) {
   const out = []
-  const byId = Object.fromEntries(people.map(p => [p.id, p]))
-  for (const e of events.filter(e => e.type === 'mariage')) {
-    const ids = e.parts.filter(x => x[1] === 'époux' || x[1] === 'épouse').map(x => x[0])
-    if (ids.length < 2) continue
-    const a = byId[ids[0]], b = byId[ids[1]]
-    if (!a || !b || !pos[a.id] || !pos[b.id]) continue
-    const pa = pos[a.id], pb = pos[b.id]
+
+  // Partenaires : les époux d'un mariage, et les parents d'un même enfant.
+  const couples = new Map()
+  const addCouple = (a, b) => {
+    if (!a || !b || a === b || !pos[a] || !pos[b]) return
+    const key = [a, b].slice().sort().join('|')
+    if (!couples.has(key)) couples.set(key, [a, b])
+  }
+  for (const e of events) {
+    if (e.type === 'mariage') {
+      const ids = e.parts.filter(x => x[1] === 'époux' || x[1] === 'épouse').map(x => x[0])
+      if (ids.length >= 2) addCouple(ids[0], ids[1])
+    } else if (e.type === 'naissance') {
+      const ps = e.parts.filter(x => x[1] === 'père' || x[1] === 'mère').map(x => x[0])
+      if (ps.length >= 2) addCouple(ps[0], ps[1])
+    }
+  }
+  for (const [a, b] of couples.values()) {
+    const pa = pos[a], pb = pos[b]
     const l = pa.x < pb.x ? pa : pb, r = pa.x < pb.x ? pb : pa
     const y = l.y + NODE_H / 2
-    out.push({ d: 'M' + (l.x + NODE_W) + ',' + y + ' H' + r.x, dim: hover && !(isLit(a.id) && isLit(b.id)) ? '1' : null })
-    const mx = (l.x + NODE_W / 2 + r.x + NODE_W / 2) / 2
-    const kids = childrenOf(a.id).filter(k => parentsOf(k).includes(b.id)).map(k => pos[k] && k).filter(Boolean)
-    if (!kids.length) continue
-    const busY = l.y + NODE_H + 43
-    for (const k of kids) {
-      const kcx = pos[k].x + NODE_W / 2, kt = pos[k].y
-      const dim = hover && !(isLit(k) || isLit(a.id)) ? '1' : null
-      if (curved) out.push({ d: 'M' + mx + ',' + y + ' C' + mx + ',' + busY + ' ' + kcx + ',' + (busY - 20) + ' ' + kcx + ',' + kt, dim })
-      else out.push({ d: 'M' + mx + ',' + y + ' V' + busY + ' H' + kcx + ' V' + kt, dim })
-    }
+    out.push({ d: 'M' + (l.x + NODE_W) + ',' + y + ' H' + r.x, dim: hover && !(isLit(a) && isLit(b)) ? '1' : null })
+  }
+
+  for (const e of events.filter(e => e.type === 'naissance')) {
+    const child = (e.parts.find(x => x[1] === 'enfant') || [])[0]
+    if (!child || !pos[child]) continue
+    const ps = e.parts.filter(x => x[1] === 'père' || x[1] === 'mère').map(x => x[0]).filter(id => pos[id])
+    if (!ps.length) continue
+    // Deux parents : on part du milieu de leur trait de couple. Un seul : du
+    // bas de sa carte, faute de trait horizontal où s'accrocher.
+    const xs = ps.map(id => pos[id].x + NODE_W / 2)
+    const mx = xs.reduce((s, v) => s + v, 0) / xs.length
+    const rowY = Math.max(...ps.map(id => pos[id].y))
+    const startY = rowY + (ps.length >= 2 ? NODE_H / 2 : NODE_H)
+    const busY = rowY + NODE_H + 43
+    const kcx = pos[child].x + NODE_W / 2, kt = pos[child].y
+    const dim = hover && !(isLit(child) || ps.some(isLit)) ? '1' : null
+    if (curved) out.push({ d: 'M' + mx + ',' + startY + ' C' + mx + ',' + busY + ' ' + kcx + ',' + (busY - 20) + ' ' + kcx + ',' + kt, dim })
+    else out.push({ d: 'M' + mx + ',' + startY + ' V' + busY + ' H' + kcx + ' V' + kt, dim })
   }
   return out
 }
