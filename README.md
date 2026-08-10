@@ -4,7 +4,7 @@ Arbre généalogique familial, dans l'esprit Notion / Capacities / Obsidian, ave
 
 Tout repose sur des entités génériques reliées entre elles :
 
-- **arbre** — un espace indépendant, comme un vault Obsidian ; on peut en créer plusieurs (famille paternelle, branche maternelle…) et le dernier arbre ouvert est mémorisé pour les visites suivantes ;
+- **arbre** — un espace indépendant, comme un vault Obsidian ; on peut en créer plusieurs (famille paternelle, branche maternelle…) et le dernier arbre ouvert est mémorisé pour les visites suivantes. Chaque arbre appartient au compte Google qui l'a créé : la RLS garantit côté base qu'un autre compte ne peut ni le voir ni le modifier (le partage entre comptes viendra plus tard via une table `tree_members`) ;
 - **personne** — une fiche d'identité, une chronologie ;
 - **événement** — naissance, mariage, décès… rattache une ou plusieurs personnes avec un rôle (`enfant`, `père`, `mère`, `époux`, `témoin`…) ; l'arbre est **dérivé** des événements de type naissance et mariage ;
 - **lieu** — rattaché aux événements.
