@@ -1,3 +1,7 @@
+import { fmt, life } from '../util.js'
+import { Avatar, Act, SectionHeader } from '../ui/atoms.jsx'
+import { InlineConfirm, DashedAction } from '../ui/molecules.jsx'
+
 export function Sidebar({ app }) {
   const S = app.state
   const q = S.query.toLowerCase()
@@ -6,8 +10,6 @@ export function Sidebar({ app }) {
   const people = S.people.filter(p => mk(p.name))
   const events = S.events.slice().sort((a, b) => a.date < b.date ? -1 : 1).filter(e => mk(e.title) || mk(e.type))
   const places = S.places.filter(p => mk(p.name))
-
-  const askDel = (id) => (e) => { e.stopPropagation(); app.setState({ confirmDel: id }) }
 
   return (
     <aside style="border-right:1px solid var(--line);display:flex;flex-direction:column;overflow:hidden">
@@ -18,54 +20,47 @@ export function Sidebar({ app }) {
       <div style="overflow-y:auto;padding-bottom:24px">
 
         {S.people.length === 0 && (
-          <div data-row onClick={() => app.importSeed()} style="margin:14px;padding:12px;border:1px dashed var(--line);cursor:pointer;font-size:11px;color:var(--sub);text-wrap:pretty">
-            <span style="color:var(--main)">+ </span>base vide — importer le jeu de démonstration (famille Vasseur)
-          </div>
+          <DashedAction onClick={() => app.importSeed()} style="margin:14px;text-wrap:pretty">
+            arbre vide — importer le jeu de démonstration (famille Vasseur)
+          </DashedAction>
         )}
 
-        <div style="display:flex;align-items:baseline;justify-content:space-between;padding:14px 14px 6px">
-          <span style="font-size:10px;letter-spacing:.14em;color:var(--sub)">PERSONNES</span>
-          <span style="font-size:10px;color:var(--sub)">{S.people.length}</span>
-        </div>
+        <SectionHeader label="PERSONNES" right={S.people.length} style="padding:14px 14px 6px" />
         {people.map(p => (
           <div key={p.id} data-row data-sel={S.sel.kind === 'person' && S.sel.id === p.id ? '1' : null} onClick={() => app.select('person', p.id)} style="display:flex;align-items:center;gap:9px;padding:6px 14px;cursor:pointer">
-            <span style="width:20px;height:20px;flex:0 0 20px;background:var(--subalt);color:var(--sub);font-size:9px;display:flex;align-items:center;justify-content:center">{app.ini(p.name)}</span>
+            <Avatar name={p.name} />
             <span style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px">{p.name}</span>
             {S.confirmDel !== p.id ? (
-              <span data-act style="opacity:0;display:flex;gap:8px;align-items:center">
-                <span style="font-size:10px;color:var(--sub)">{app.life(p)}</span>
-                <span onClick={askDel(p.id)} title="supprimer" style="font-size:11px;color:var(--sub);cursor:pointer">×</span>
-              </span>
+              <Act style="display:flex;gap:8px;align-items:center">
+                <span>{life(p)}</span>
+                <span onClick={(e) => { e.stopPropagation(); app.setState({ confirmDel: p.id }) }} title="supprimer" style="font-size:11px;cursor:pointer">×</span>
+              </Act>
             ) : (
-              <span style="display:flex;gap:8px;align-items:center">
-                <span onClick={(e) => { e.stopPropagation(); app.delPerson(p.id) }} style="font-size:10px;color:var(--err);cursor:pointer">supprimer</span>
-                <span onClick={(e) => { e.stopPropagation(); app.setState({ confirmDel: null }) }} style="font-size:10px;color:var(--sub);cursor:pointer">annuler</span>
+              <span onClick={(e) => e.stopPropagation()}>
+                <InlineConfirm
+                  onConfirm={() => app.delPerson(p.id)}
+                  onCancel={() => app.setState({ confirmDel: null })}
+                />
               </span>
             )}
           </div>
         ))}
 
-        <div style="display:flex;align-items:baseline;justify-content:space-between;padding:18px 14px 6px">
-          <span style="font-size:10px;letter-spacing:.14em;color:var(--sub)">ÉVÉNEMENTS</span>
-          <span style="font-size:10px;color:var(--sub)">{S.events.length}</span>
-        </div>
+        <SectionHeader label="ÉVÉNEMENTS" right={S.events.length} style="padding:18px 14px 6px" />
         {events.map(e => (
           <div key={e.id} data-row data-sel={S.sel.kind === 'event' && S.sel.id === e.id ? '1' : null} onClick={() => app.select('event', e.id)} style="display:flex;align-items:center;gap:9px;padding:6px 14px;cursor:pointer">
-            <span style="font-size:10px;color:var(--main);flex:0 0 62px">{app.fmt(e.date)}</span>
+            <span style="font-size:10px;color:var(--main);flex:0 0 62px">{fmt(e.date)}</span>
             <span style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px">{e.title}</span>
-            <span data-act style="opacity:0;font-size:10px;color:var(--sub)">{e.type}</span>
+            <Act>{e.type}</Act>
           </div>
         ))}
 
-        <div style="display:flex;align-items:baseline;justify-content:space-between;padding:18px 14px 6px">
-          <span style="font-size:10px;letter-spacing:.14em;color:var(--sub)">LIEUX</span>
-          <span style="font-size:10px;color:var(--sub)">{S.places.length}</span>
-        </div>
+        <SectionHeader label="LIEUX" right={S.places.length} style="padding:18px 14px 6px" />
         {places.map(l => (
           <div key={l.id} data-row data-sel={S.sel.kind === 'place' && S.sel.id === l.id ? '1' : null} onClick={() => app.select('place', l.id)} style="display:flex;align-items:center;gap:9px;padding:6px 14px;cursor:pointer">
             <span style="color:var(--sub);font-size:11px">◻</span>
             <span style="flex:1;font-size:12px">{l.name}</span>
-            <span data-act style="opacity:0;font-size:10px;color:var(--sub)">{S.events.filter(e => e.place === l.id).length}</span>
+            <Act>{S.events.filter(e => e.place === l.id).length}</Act>
           </div>
         ))}
       </div>

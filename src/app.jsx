@@ -1,21 +1,18 @@
 import { Component } from 'preact'
 import * as db from './db.js'
 import { seedPeople, seedEvents, seedPlaces } from './seed.js'
+import { EVENT_TYPES, fmt, life, slug } from './util.js'
 import { Header } from './components/header.jsx'
 import { Sidebar } from './components/sidebar.jsx'
 import { PersonView } from './components/person.jsx'
 import { EventView } from './components/event.jsx'
 import { PlaceView } from './components/place.jsx'
 import { TreeView } from './components/treeview.jsx'
+import { TreePicker } from './components/trees.jsx'
 import { Palette } from './components/palette.jsx'
 import { EventPanel } from './components/panel.jsx'
 import { Login } from './components/login.jsx'
-
-export const EVENT_TYPES = ['naissance', 'mariage', 'décès']
-export const ROLES = ['sujet', 'enfant', 'père', 'mère', 'époux', 'épouse', 'témoin']
-
-// Callback-ref utilitaire : focus au montage (autofocus fiable en rendu dynamique).
-export const focusRef = (el) => { if (el && !el.__focused) { el.__focused = true; el.focus() } }
+import { Cursor } from './ui/atoms.jsx'
 
 export class App extends Component {
   constructor() {
@@ -23,6 +20,7 @@ export class App extends Component {
     this.state = {
       loading: true, session: null,
       theme: localStorage.getItem('lignage-theme') || 'dark',
+      trees: [], tree: null,
       view: 'dossier', sel: { kind: 'person', id: null },
       query: '', paletteOpen: false, pq: '', pIdx: 0,
       panelOpen: false, draft: null, hover: null,
@@ -39,30 +37,67 @@ export class App extends Component {
       db.onAuthChange((s) => {
         const hadSession = !!this.state.session
         this.setState({ session: s })
-        if (s && !hadSession) this.loadData()
+        if (s && !hadSession) this.initTrees()
       })
       this.setState({ session })
-      if (session) await this.loadData()
+      if (session) await this.initTrees()
       else this.setState({ loading: false })
     } else {
-      await this.loadData()
+      await this.initTrees()
     }
   }
 
   componentWillUnmount() { window.removeEventListener('keydown', this.onKey) }
 
-  async loadData() {
+  // ---- arbres ----
+
+  async initTrees() {
+    try {
+      const trees = await db.listTrees()
+      const last = trees.find(t => t.id === db.getLastTree())
+      if (last) this.openTree(last, trees)
+      else this.setState({ trees, loading: false })
+    } catch (err) {
+      console.error('[lignage] chargement des arbres impossible', err)
+      this.setState({ loading: false, loadError: String(err.message || err) })
+    }
+  }
+
+  async openTree(tree, trees) {
+    db.setTree(tree.id)
+    db.rememberTree(tree.id)
+    this.setState({ tree, trees: trees || this.state.trees, loading: true })
     try {
       const { people, events, places } = await db.loadAll()
-      const sel = people.length ? { kind: 'person', id: people[0].id } : { kind: 'person', id: null }
-      this.setState({ people, events, places, sel, loading: false })
+      const sel = { kind: 'person', id: (people[0] || {}).id }
+      this.setState({ people, events, places, sel, view: 'dossier', loading: false, loadError: null })
     } catch (err) {
       console.error('[lignage] chargement impossible', err)
       this.setState({ loading: false, loadError: String(err.message || err) })
     }
   }
 
+  closeTree() {
+    db.forgetLastTree()
+    db.setTree(null)
+    this.setState({ tree: null, people: [], events: [], places: [], paletteOpen: false, panelOpen: false, confirmDel: null })
+  }
+
+  async createTree(name) {
+    const tree = await db.createTree({ id: slug(name), name: name.trim() })
+    this.openTree(tree, this.state.trees.concat([tree]))
+  }
+
+  async deleteTree(id) {
+    await db.deleteTree(id)
+    if (db.getLastTree() === id) db.forgetLastTree()
+    this.setState(s => ({ trees: s.trees.filter(t => t.id !== id) }))
+  }
+
+  // ---- clavier ----
+
   onKey = (e) => {
+    if (!this.state.tree) return
     if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
       e.preventDefault()
       this.setState(s => ({ paletteOpen: !s.paletteOpen, pq: '', pIdx: 0 }))
@@ -80,18 +115,10 @@ export class App extends Component {
     }
   }
 
-  // ---- accès / formatage ----
+  // ---- accès aux données ----
+
   P(id) { return this.state.people.find(p => p.id === id) }
   L(id) { return this.state.places.find(p => p.id === id) }
-  ini(n) { return n ? n.split(' ').map(w => w[0]).join('').slice(0, 2).toUpperCase() : '' }
-  fmt(d) { return d ? d.split('-').join('.') : '—' }
-  yr(d) { return d ? d.slice(0, 4) : '' }
-  life(p) { return p.birth ? this.yr(p.birth) + '–' + (p.death ? this.yr(p.death) : '') : '—' }
-  age(p) {
-    if (!p.birth) return '—'
-    const e = p.death ? +this.yr(p.death) : new Date().getFullYear()
-    return (e - +this.yr(p.birth)) + ' ans' + (p.death ? ' (au décès)' : '')
-  }
   evOf(id) { return this.state.events.filter(e => e.parts.some(x => x[0] === id)).sort((a, b) => a.date < b.date ? -1 : 1) }
   roleIn(e, id) { const f = e.parts.find(x => x[0] === id); return f ? f[1] : '' }
   parents(id) {
@@ -119,14 +146,9 @@ export class App extends Component {
     return [...s]
   }
   names(ids) { return ids.length ? ids.map(i => (this.P(i) || {}).name).join(', ') : '—' }
-  hl(text, q) {
-    if (!q) return { a: text, b: '', c: '' }
-    const i = (text || '').toLowerCase().indexOf(q.toLowerCase())
-    if (i < 0) return { a: text, b: '', c: '' }
-    return { a: text.slice(0, i), b: text.slice(i, i + q.length), c: text.slice(i + q.length) }
-  }
 
   // ---- navigation ----
+
   select(kind, id) { this.setState({ sel: { kind, id }, view: 'dossier', paletteOpen: false, editing: null }) }
   toggleTheme() {
     this.setState(s => {
@@ -137,16 +159,18 @@ export class App extends Component {
   }
 
   // ---- palette ----
+
   results(q) {
     const out = []
     const cmds = [
       { kind: 'commande', label: 'basculer le thème', act: () => { this.toggleTheme(); this.setState({ paletteOpen: false }) } },
       { kind: 'commande', label: "ouvrir l'arbre", act: () => this.setState({ view: 'tree', paletteOpen: false }) },
-      { kind: 'commande', label: 'nouvel événement', act: () => this.openDraft() }
+      { kind: 'commande', label: 'nouvel événement', act: () => this.openDraft() },
+      { kind: 'commande', label: "changer d'arbre", act: () => this.closeTree() }
     ]
     const m = (t) => !q || (t || '').toLowerCase().includes(q.toLowerCase())
-    this.state.people.forEach(p => { if (m(p.name)) out.push({ kind: 'personne', label: p.name, sub: this.life(p), act: () => this.select('person', p.id) }) })
-    this.state.events.forEach(e => { if (m(e.title) || m(e.type)) out.push({ kind: 'événement', label: e.title, sub: this.fmt(e.date), act: () => this.select('event', e.id) }) })
+    this.state.people.forEach(p => { if (m(p.name)) out.push({ kind: 'personne', label: p.name, sub: life(p), act: () => this.select('person', p.id) }) })
+    this.state.events.forEach(e => { if (m(e.title) || m(e.type)) out.push({ kind: 'événement', label: e.title, sub: fmt(e.date), act: () => this.select('event', e.id) }) })
     this.state.places.forEach(p => { if (m(p.name)) out.push({ kind: 'lieu', label: p.name, sub: p.region, act: () => this.select('place', p.id) }) })
     cmds.forEach(c => { if (m(c.label)) out.push({ kind: c.kind, label: c.label, sub: '↵', act: c.act }) })
     const qq = (q || '').trim()
@@ -158,17 +182,17 @@ export class App extends Component {
   run(r) { r.act() }
 
   // ---- mutations (optimistes : état local d'abord, persistance ensuite) ----
+
   persistLocal() { db.saveSnapshot(this.state) }
-  slug(n) { return n.toLowerCase().normalize('NFD').replace(/[^a-z0-9]+/g, '').slice(0, 12) + '_' + Math.random().toString(36).slice(2, 7) }
 
   createPerson(name) {
-    const p = { id: this.slug(name), name: name.trim(), sex: null, birth: null, bp: null, death: null, dp: null, job: null }
+    const p = { id: slug(name), name: name.trim(), sex: null, birth: null, bp: null, death: null, dp: null, job: null }
     this.setState(s => ({ people: s.people.concat([p]) }), () => this.persistLocal())
     db.upsertPerson(p)
     return p.id
   }
   createPlace(name) {
-    const pl = { id: this.slug(name), name: name.trim(), region: 'à compléter' }
+    const pl = { id: slug(name), name: name.trim(), region: 'à compléter' }
     this.setState(s => ({ places: s.places.concat([pl]) }), () => this.persistLocal())
     db.upsertPlace(pl)
     return pl.id
@@ -201,6 +225,7 @@ export class App extends Component {
   }
 
   // ---- brouillon d'événement ----
+
   openDraft() {
     const cur = this.state.sel.kind === 'person' && this.state.sel.id ? [[this.state.sel.id, 'sujet']] : []
     this.setState({ panelOpen: true, paletteOpen: false, draft: { type: '', date: '', place: '', title: '', note: '', pq: '', parts: cur } })
@@ -232,11 +257,12 @@ export class App extends Component {
     if (S.loading) {
       return (
         <div data-theme={S.theme} style="min-height:100vh;background:var(--bg);color:var(--sub);font-family:'JetBrains Mono',monospace;font-size:13px;display:flex;align-items:center;justify-content:center">
-          <span>chargement<span style="color:var(--main);animation:blink 1.1s steps(1) infinite">_</span></span>
+          <span>chargement<Cursor /></span>
         </div>
       )
     }
     if (db.mode === 'supabase' && !S.session) return <Login app={this} />
+    if (!S.tree) return <TreePicker app={this} />
 
     const view = S.view === 'tree' ? <TreeView app={this} />
       : S.sel.kind === 'event' ? <EventView app={this} />

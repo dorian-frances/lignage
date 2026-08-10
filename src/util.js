@@ -1,0 +1,27 @@
+// Helpers purs : formatage, surbrillance, identifiants. Aucune dépendance à l'état.
+
+export const EVENT_TYPES = ['naissance', 'mariage', 'décès']
+export const ROLES = ['sujet', 'enfant', 'père', 'mère', 'époux', 'épouse', 'témoin']
+
+export const ini = (n) => n ? n.split(' ').map(w => w[0]).join('').slice(0, 2).toUpperCase() : ''
+export const fmt = (d) => d ? d.split('-').join('.') : '—'
+export const yr = (d) => d ? d.slice(0, 4) : ''
+export const life = (p) => p.birth ? yr(p.birth) + '–' + (p.death ? yr(p.death) : '') : '—'
+export const age = (p) => {
+  if (!p.birth) return '—'
+  const end = p.death ? +yr(p.death) : new Date().getFullYear()
+  return (end - +yr(p.birth)) + ' ans' + (p.death ? ' (au décès)' : '')
+}
+
+// Découpe `text` autour de la première occurrence de `q` (pour surbrillance).
+export const hl = (text, q) => {
+  if (!q) return { a: text, b: '', c: '' }
+  const i = (text || '').toLowerCase().indexOf(q.toLowerCase())
+  if (i < 0) return { a: text, b: '', c: '' }
+  return { a: text.slice(0, i), b: text.slice(i, i + q.length), c: text.slice(i + q.length) }
+}
+
+export const slug = (n) => n.toLowerCase().normalize('NFD').replace(/[^a-z0-9]+/g, '').slice(0, 12) + '_' + Math.random().toString(36).slice(2, 7)
+
+// Callback-ref : focus au montage (autofocus fiable en rendu dynamique).
+export const focusRef = (el) => { if (el && !el.__focused) { el.__focused = true; el.focus() } }

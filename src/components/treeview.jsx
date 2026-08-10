@@ -1,3 +1,4 @@
+import { life } from '../util.js'
 import { layoutTree, treePaths, NODE_W } from '../tree.js'
 
 export function TreeView({ app }) {
@@ -47,7 +48,7 @@ export function TreeView({ app }) {
               style={`position:absolute;left:${pos[p.id].x}px;top:${pos[p.id].y}px;width:${NODE_W}px;height:64px;padding:10px 12px;cursor:pointer;border:1px solid var(--line);border-left:2px solid ${selected ? 'var(--main)' : 'var(--line)'};background:var(--bg);display:flex;flex-direction:column;justify-content:center;gap:3px`}
             >
               <span style="font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">{p.name}</span>
-              <span style="font-size:10px;color:var(--sub)">{app.life(p)}{p.job ? ' · ' + p.job : ''}</span>
+              <span style="font-size:10px;color:var(--sub)">{life(p)}{p.job ? ' · ' + p.job : ''}</span>
             </div>
           )
         })}

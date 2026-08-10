@@ -1,5 +1,6 @@
 // Couche de persistance : Supabase quand configuré, sinon mode local (localStorage).
 // Toutes les mutations sont optimistes côté UI ; la persistance se fait ici, en arrière-plan.
+// Les données appartiennent toujours à un arbre (`setTree` avant tout accès).
 
 import { createClient } from '@supabase/supabase-js'
 import { seedPeople, seedEvents, seedPlaces } from './seed.js'
@@ -10,7 +11,17 @@ const anonKey = import.meta.env.VITE_SUPABASE_ANON_KEY
 export const supabase = url && anonKey ? createClient(url, anonKey) : null
 export const mode = supabase ? 'supabase' : 'local'
 
-const LS_KEY = 'lignage-data-v1'
+const TREES_KEY = 'lignage-trees'
+const LAST_TREE_KEY = 'lignage-last-tree'
+const LEGACY_KEY = 'lignage-data-v1'
+const dataKey = (id) => 'lignage-tree-' + id
+
+let currentTree = null
+export function setTree(id) { currentTree = id }
+
+export const getLastTree = () => localStorage.getItem(LAST_TREE_KEY)
+export const rememberTree = (id) => localStorage.setItem(LAST_TREE_KEY, id)
+export const forgetLastTree = () => localStorage.removeItem(LAST_TREE_KEY)
 
 const onError = (label) => (err) => {
   if (err) console.error('[lignage] échec de persistance —', label, err)
@@ -40,21 +51,74 @@ export function signOut() {
   return supabase.auth.signOut()
 }
 
+// ---- arbres ----
+
+const readLocalTrees = () => JSON.parse(localStorage.getItem(TREES_KEY) || 'null')
+const writeLocalTrees = (trees) => localStorage.setItem(TREES_KEY, JSON.stringify(trees))
+
+export async function listTrees() {
+  if (!supabase) {
+    let trees = readLocalTrees()
+    if (!trees) {
+      trees = []
+      // Migration : les données d'avant la notion d'arbre deviennent un premier arbre.
+      const legacy = localStorage.getItem(LEGACY_KEY)
+      if (legacy) {
+        const id = 'famillevasse_' + Math.random().toString(36).slice(2, 7)
+        trees = [{ id, name: 'famille vasseur', created_at: new Date().toISOString() }]
+        localStorage.setItem(dataKey(id), legacy)
+        localStorage.removeItem(LEGACY_KEY)
+      }
+      writeLocalTrees(trees)
+    }
+    return trees
+  }
+  const { data, error } = await supabase.from('trees').select('*').order('created_at')
+  if (error) throw error
+  return data
+}
+
+export async function createTree({ id, name }) {
+  const tree = { id, name, created_at: new Date().toISOString() }
+  if (!supabase) {
+    writeLocalTrees((readLocalTrees() || []).concat([tree]))
+    localStorage.setItem(dataKey(id), JSON.stringify({ people: [], events: [], places: [] }))
+    return tree
+  }
+  const { error } = await supabase.from('trees').insert({ id, name })
+  if (error) throw error
+  return tree
+}
+
+export async function deleteTree(id) {
+  if (!supabase) {
+    writeLocalTrees((readLocalTrees() || []).filter(t => t.id !== id))
+    localStorage.removeItem(dataKey(id))
+    return
+  }
+  // Les entités de l'arbre sont supprimées en cascade (cf. schema.sql).
+  const { error } = await supabase.from('trees').delete().eq('id', id)
+  if (error) throw error
+}
+
 // ---- chargement ----
 
 export async function loadAll() {
   if (!supabase) {
-    const raw = localStorage.getItem(LS_KEY)
+    const raw = localStorage.getItem(dataKey(currentTree))
     if (raw) {
-      try { return JSON.parse(raw) } catch { /* données corrompues → seed */ }
+      try { return JSON.parse(raw) } catch { /* données corrompues → vide */ }
     }
-    return { people: seedPeople, events: seedEvents, places: seedPlaces }
+    return { people: [], events: [], places: [] }
   }
   const [pe, pl, ev, pa] = await Promise.all([
-    supabase.from('people').select('*'),
-    supabase.from('places').select('*'),
-    supabase.from('events').select('*'),
-    supabase.from('event_participants').select('*').order('position')
+    supabase.from('people').select('*').eq('tree_id', currentTree),
+    supabase.from('places').select('*').eq('tree_id', currentTree),
+    supabase.from('events').select('*').eq('tree_id', currentTree),
+    supabase.from('event_participants')
+      .select('event_id,person_id,role,position,events!inner(tree_id)')
+      .eq('events.tree_id', currentTree)
+      .order('position')
   ])
   const firstErr = pe.error || pl.error || ev.error || pa.error
   if (firstErr) throw firstErr
@@ -69,12 +133,13 @@ export async function loadAll() {
   }
 }
 
-// Peuple une base vide avec le jeu de démonstration.
+// Peuple l'arbre courant (vide) avec le jeu de démonstration.
 export async function seedRemote() {
   if (!supabase) return
-  await supabase.from('places').insert(seedPlaces).then(r => onError('seed lieux')(r.error))
-  await supabase.from('people').insert(seedPeople).then(r => onError('seed personnes')(r.error))
-  await supabase.from('events').insert(seedEvents.map(({ parts, ...e }) => e)).then(r => onError('seed événements')(r.error))
+  const withTree = (rows) => rows.map(r => ({ ...r, tree_id: currentTree }))
+  await supabase.from('places').insert(withTree(seedPlaces)).then(r => onError('seed lieux')(r.error))
+  await supabase.from('people').insert(withTree(seedPeople)).then(r => onError('seed personnes')(r.error))
+  await supabase.from('events').insert(withTree(seedEvents.map(({ parts, ...e }) => e))).then(r => onError('seed événements')(r.error))
   const parts = seedEvents.flatMap(e => e.parts.map(([person_id, role], i) => ({ event_id: e.id, person_id, role, position: i })))
   await supabase.from('event_participants').insert(parts).then(r => onError('seed participants')(r.error))
 }
@@ -84,37 +149,36 @@ export async function seedRemote() {
 // unitaires ci-dessous ne font alors rien.
 
 export function saveSnapshot({ people, events, places }) {
-  if (supabase) return
-  localStorage.setItem(LS_KEY, JSON.stringify({ people, events, places }))
+  if (supabase || !currentTree) return
+  localStorage.setItem(dataKey(currentTree), JSON.stringify({ people, events, places }))
 }
 
 export function upsertPerson(p) {
   if (!supabase) return
-  supabase.from('people').upsert(p).then(r => onError('personne')(r.error))
+  supabase.from('people').upsert({ ...p, tree_id: currentTree }).then(r => onError('personne')(r.error))
 }
 
 export function deletePersonRemote(id) {
   if (!supabase) return
   // Les participations sont supprimées en cascade ; on nettoie ensuite
-  // les événements restés sans participant, comme le fait l'UI.
+  // les événements de l'arbre restés sans participant, comme le fait l'UI.
   supabase.from('people').delete().eq('id', id)
     .then(async r => {
       onError('suppression personne')(r.error)
-      const { data, error } = await supabase.rpc('delete_orphan_events')
+      const { error } = await supabase.rpc('delete_orphan_events', { p_tree: currentTree })
       onError('nettoyage événements orphelins')(error)
-      return data
     })
 }
 
 export function upsertPlace(pl) {
   if (!supabase) return
-  supabase.from('places').upsert(pl).then(r => onError('lieu')(r.error))
+  supabase.from('places').upsert({ ...pl, tree_id: currentTree }).then(r => onError('lieu')(r.error))
 }
 
 export function insertEvent(e) {
   if (!supabase) return
   const { parts, ...row } = e
-  supabase.from('events').insert(row).then(async r => {
+  supabase.from('events').insert({ ...row, tree_id: currentTree }).then(async r => {
     if (r.error) return onError('événement')(r.error)
     const rows = parts.map(([person_id, role], i) => ({ event_id: e.id, person_id, role, position: i }))
     const r2 = await supabase.from('event_participants').insert(rows)

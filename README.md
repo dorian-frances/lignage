@@ -2,8 +2,9 @@
 
 Arbre généalogique familial, dans l'esprit Notion / Capacities / Obsidian, avec un style Monkeytype (JetBrains Mono, thèmes sombre et clair).
 
-Tout repose sur trois entités génériques reliées entre elles :
+Tout repose sur des entités génériques reliées entre elles :
 
+- **arbre** — un espace indépendant, comme un vault Obsidian ; on peut en créer plusieurs (famille paternelle, branche maternelle…) et le dernier arbre ouvert est mémorisé pour les visites suivantes ;
 - **personne** — une fiche d'identité, une chronologie ;
 - **événement** — naissance, mariage, décès… rattache une ou plusieurs personnes avec un rôle (`enfant`, `père`, `mère`, `époux`, `témoin`…) ; l'arbre est **dérivé** des événements de type naissance et mariage ;
 - **lieu** — rattaché aux événements.
@@ -36,7 +37,15 @@ VITE_SUPABASE_URL=https://<ref>.supabase.co
 VITE_SUPABASE_ANON_KEY=<clé anon>
 ```
 
-6. Relancer `pnpm dev`. L'écran de connexion Google apparaît ; une fois connecté, si la base est vide, la barre latérale propose d'importer le jeu de démonstration.
+6. Relancer `pnpm dev`. L'écran de connexion Google apparaît ; une fois connecté, le sélecteur d'arbres permet d'en créer un, et la barre latérale d'un arbre vide propose d'importer le jeu de démonstration.
+
+## Structure du code
+
+- `src/ui/atoms.jsx`, `src/ui/molecules.jsx` — design atomique : briques réutilisables (`Avatar`, `Tag`, `SectionLabel`, `Hl` pour la surbrillance, `LabeledInput`, `InlineConfirm`…) ;
+- `src/components/` — les vues (organismes) qui composent ces briques : sidebar, fiche personne, arbre, palette, panneau d'événement, sélecteur d'arbres ;
+- `src/util.js` — helpers purs (formatage, initiales, surbrillance) ;
+- `src/db.js` — la couche de persistance (Supabase ou localStorage), seule à connaître le backend ;
+- `src/tree.js` — le calcul de l'arbre (générations, positions, tracés).
 
 ## Raccourcis
 
