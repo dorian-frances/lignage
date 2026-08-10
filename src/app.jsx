@@ -125,6 +125,39 @@ export class App extends Component {
 
   P(id) { return this.state.people.find(p => p.id === id) }
   L(id) { return this.state.places.find(p => p.id === id) }
+
+  // Naissance et décès appartiennent aux événements, pas à la fiche : saisir
+  // l'événement doit suffire à dater la carte d'identité. L'index est recalculé
+  // quand le tableau d'événements change (setState en produit un nouveau).
+  vitals() {
+    if (this._vitalsFor === this.state.events) return this._vitals
+    const m = {}
+    const subject = (e, role) => (e.parts.find(p => p[1] === role) || e.parts.find(p => p[1] === 'sujet') || [])[0]
+    for (const e of this.state.events) {
+      if (e.type === 'naissance') {
+        const who = subject(e, 'enfant')
+        if (who && !(m[who] || {}).birth) m[who] = { ...m[who], birth: e.date || null, bp: e.place || null }
+      } else if (e.type === 'décès') {
+        const who = subject(e, 'défunt')
+        if (who && !(m[who] || {}).death) m[who] = { ...m[who], death: e.date || null, dp: e.place || null }
+      }
+    }
+    this._vitalsFor = this.state.events
+    this._vitals = m
+    return m
+  }
+
+  // Fiche enrichie des dates déduites. Les champs stockés servent de repli
+  // (données importées ou saisies avant que l'événement n'existe).
+  dated(p) {
+    if (!p) return p
+    const v = this.vitals()[p.id] || {}
+    return {
+      ...p,
+      birth: v.birth || p.birth || null, bp: v.bp || p.bp || null,
+      death: v.death || p.death || null, dp: v.dp || p.dp || null
+    }
+  }
   evOf(id) { return this.state.events.filter(e => e.parts.some(x => x[0] === id)).sort((a, b) => a.date < b.date ? -1 : 1) }
   roleIn(e, id) { const f = e.parts.find(x => x[0] === id); return f ? f[1] : '' }
   parents(id) {
@@ -185,7 +218,7 @@ export class App extends Component {
       { kind: 'commande', label: "changer d'arbre", act: () => this.closeTree() }
     ]
     const m = (t) => !q || (t || '').toLowerCase().includes(q.toLowerCase())
-    this.state.people.forEach(p => { if (m(p.name)) out.push({ kind: 'personne', label: p.name, sub: life(p), act: () => this.select('person', p.id) }) })
+    this.state.people.forEach(p => { if (m(p.name)) out.push({ kind: 'personne', label: p.name, sub: life(this.dated(p)), act: () => this.select('person', p.id) }) })
     this.state.events.forEach(e => { if (m(e.title) || m(e.type)) out.push({ kind: 'événement', label: e.title, sub: fmt(e.date), act: () => this.select('event', e.id) }) })
     this.state.places.forEach(p => { if (m(p.name)) out.push({ kind: 'lieu', label: p.name, sub: p.region, act: () => this.select('place', p.id) }) })
     cmds.forEach(c => { if (m(c.label)) out.push({ kind: c.kind, label: c.label, sub: '↵', act: c.act }) })
@@ -252,9 +285,23 @@ export class App extends Component {
 
   // ---- brouillon d'événement ----
 
-  openDraft() {
-    const cur = this.state.sel.kind === 'person' && this.state.sel.id ? [[this.state.sel.id, 'sujet']] : []
-    this.setState({ panelOpen: true, paletteOpen: false, draft: { type: '', date: '', place: '', title: '', note: '', pq: '', parts: cur } })
+  // Sans `eventId`, on ouvre un brouillon vierge ; avec, on rouvre l'événement
+  // existant pour le corriger (le lieu circule sous forme de nom, comme dans
+  // le champ de saisie — la conversion en identifiant se fait à l'engistrement).
+  openDraft(eventId) {
+    const ev = eventId ? this.state.events.find(e => e.id === eventId) : null
+    const draft = ev
+      ? {
+        id: ev.id, type: ev.type, date: ev.date || '',
+        place: (this.L(ev.place) || {}).name || '',
+        title: ev.title || '', note: ev.note || '', source: ev.source,
+        pq: '', parts: ev.parts.map(p => [p[0], p[1]])
+      }
+      : {
+        id: null, type: '', date: '', place: '', title: '', note: '', source: null, pq: '',
+        parts: this.state.sel.kind === 'person' && this.state.sel.id ? [[this.state.sel.id, 'sujet']] : []
+      }
+    this.setState({ panelOpen: true, paletteOpen: false, draft })
   }
   setDraft(k, v) { this.setState(s => ({ draft: { ...s.draft, [k]: v } })) }
 
@@ -292,12 +339,17 @@ export class App extends Component {
     let pl = this.state.places.find(p => p.name.toLowerCase() === (d.place || '').toLowerCase())
     if (!pl && d.place && d.place.trim()) pl = { id: this.createPlace(d.place) }
     const ev = {
-      id: 'u' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
+      id: d.id || ('u' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6)),
       type: t, date: d.date || '', place: pl ? pl.id : null,
-      parts: d.parts, title: d.title || t, note: d.note, source: 'saisie manuelle'
+      parts: d.parts, title: d.title || t, note: d.note, source: d.source || 'saisie manuelle'
     }
-    this.setState(s => ({ events: s.events.concat([ev]), panelOpen: false, draft: null }), () => this.persistLocal())
-    db.insertEvent(ev)
+    if (d.id) {
+      this.setState(s => ({ events: s.events.map(x => x.id === d.id ? ev : x), panelOpen: false, draft: null }), () => this.persistLocal())
+      db.updateEvent(ev)
+    } else {
+      this.setState(s => ({ events: s.events.concat([ev]), panelOpen: false, draft: null }), () => this.persistLocal())
+      db.insertEvent(ev)
+    }
   }
 
   importSeed() {

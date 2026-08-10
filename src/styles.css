@@ -10,10 +10,11 @@ select option{background:#2c2e31;color:#d1d0c5}
 ::-webkit-scrollbar-track{background:transparent}
 a{color:var(--main);text-decoration:none}
 a:hover{color:var(--text)}
-/* Valeur modifiable au clic : la bordure transparente réserve la place pour
-   éviter tout décalage au survol. */
-[data-edit]{cursor:text;border-bottom:1px dashed transparent}
-[data-edit]:hover{border-bottom-color:var(--sub);color:var(--main)}
+/* Valeur modifiable au clic : le tireté permanent la signale au premier coup
+   d'œil (dans le prolongement des pointillés de la ligne), et se colore au
+   survol. Réserver la bordure dès l'état normal évite tout décalage. */
+[data-edit]{cursor:text;border-bottom:1px dashed var(--line)}
+[data-edit]:hover{border-bottom-color:var(--main);color:var(--main)}
 [data-row]:hover [data-act]{opacity:1!important}
 [data-hov]:hover [data-act]{opacity:1!important}
 [data-row]:hover{background:var(--subalt)}

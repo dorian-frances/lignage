@@ -186,6 +186,20 @@ export function insertEvent(e) {
   })
 }
 
+export function updateEvent(e) {
+  if (!supabase) return
+  const { parts, id, ...row } = e
+  supabase.from('events').update(row).eq('id', id).then(async r => {
+    if (r.error) return onError('mise à jour événement')(r.error)
+    // On remplace la liste des participants plutôt que d'en calculer le delta :
+    // les rôles comme la composition peuvent avoir changé.
+    const del = await supabase.from('event_participants').delete().eq('event_id', id)
+    if (del.error) return onError('participants (purge)')(del.error)
+    const rows = parts.map(([person_id, role], i) => ({ event_id: id, person_id, role, position: i }))
+    onError('participants')((await supabase.from('event_participants').insert(rows)).error)
+  })
+}
+
 export function deleteEventRemote(id) {
   if (!supabase) return
   supabase.from('events').delete().eq('id', id).then(r => onError('suppression événement')(r.error))

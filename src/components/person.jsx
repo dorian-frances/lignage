@@ -14,8 +14,11 @@ export function PersonView({ app }) {
   }
 
   const evs = app.evOf(p.id)
+  // `v` porte les dates déduites des événements ; `p` reste la fiche brute,
+  // seule modifiable (nom, profession).
+  const v = app.dated(p)
   const par = app.parents(p.id), ch = app.children(p.id), sp = app.spouses(p.id), sib = app.siblings(p.id)
-  const filled = [p.birth, p.death, p.job, p.bp, par.length, sp.length, evs.length > 3].filter(Boolean).length
+  const filled = [v.birth, v.death, p.job, v.bp, par.length, sp.length, evs.length > 3].filter(Boolean).length
   const pct = Math.round((filled / 7) * 100)
 
   // `field` : propriété modifiable au clic, ou null quand la valeur est dérivée
@@ -27,10 +30,10 @@ export function PersonView({ app }) {
   })
   const fields = [
     mkField('name', 'nom complet', p.name, 'name', 'renommer'),
-    mkField('birth', 'naissance', fmt(p.birth), null),
-    mkField('bpName', 'lieu de naissance', (app.L(p.bp) || {}).name, null),
-    mkField('death', 'décès', p.death ? fmt(p.death) + ' · ' + ((app.L(p.dp) || {}).name || '—') : 'vivant·e', null),
-    mkField('age', 'âge', age(p), null),
+    mkField('birth', 'naissance', fmt(v.birth), null),
+    mkField('bpName', 'lieu de naissance', (app.L(v.bp) || {}).name, null),
+    mkField('death', 'décès', v.death ? fmt(v.death) + ' · ' + ((app.L(v.dp) || {}).name || '—') : 'vivant·e', null),
+    mkField('age', 'âge', age(v), null),
     mkField('job', 'profession', p.job, 'job', 'modifier'),
     mkField('parentsF', 'parents', app.names(par), null),
     mkField('sibF', 'fratrie', app.names(sib), null),
@@ -69,7 +72,7 @@ export function PersonView({ app }) {
   })
 
   const confirming = S.confirmDel === p.id
-  const tags = [p.job, p.death ? 'décédé·e' : 'vivant·e', (app.L(p.bp) || {}).name, evs.length + ' événements'].filter(Boolean)
+  const tags = [p.job, v.death ? 'décédé·e' : 'vivant·e', (app.L(v.bp) || {}).name, evs.length + ' événements'].filter(Boolean)
 
   return (
     <div style="padding:26px 32px 80px;max-width:1180px">
@@ -81,7 +84,7 @@ export function PersonView({ app }) {
             {S.editing === 'title'
               ? editInput('name', 'font-size:28px;font-weight:500;letter-spacing:-.03em;color:var(--main);border-bottom:1px solid var(--main);min-width:min(100%,420px)')
               : <h1 data-edit onClick={() => app.startEdit('title', p.name)} title="renommer" style="margin:0;font-size:28px;font-weight:500;letter-spacing:-.03em">{p.name}</h1>}
-            <span style="font-size:12px;color:var(--sub)">{life(p)}</span>
+            <span style="font-size:12px;color:var(--sub)">{life(v)}</span>
           </div>
           <div style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap">
             {tags.map(t => <Tag key={t}>{t}</Tag>)}
@@ -155,7 +158,10 @@ export function PersonView({ app }) {
                   {[(app.L(e.place) || {}).name, 'rôle : ' + app.roleIn(e, p.id), e.parts.length > 1 ? e.parts.filter(x => x[0] !== p.id).map(x => (app.P(x[0]) || {}).name).join(' · ') : null].filter(Boolean).join('  —  ')}
                 </div>
               </div>
-              <Act onClick={(ev) => { ev.stopPropagation(); app.delEvent(e.id) }} style="color:var(--err);align-self:center;cursor:pointer">supprimer</Act>
+              <Act style="align-self:center;display:flex;gap:10px">
+                <span onClick={(ev) => { ev.stopPropagation(); app.openDraft(e.id) }} style="cursor:pointer">modifier</span>
+                <span onClick={(ev) => { ev.stopPropagation(); app.delEvent(e.id) }} style="color:var(--err);cursor:pointer">supprimer</span>
+              </Act>
             </div>
           ))}
           <DashedAction onClick={() => app.openDraft()} style="margin-top:8px">rattacher un événement à cette personne</DashedAction>

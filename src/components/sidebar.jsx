@@ -1,4 +1,4 @@
-import { fmt, life } from '../util.js'
+import { fmt, life, eventLinks } from '../util.js'
 import { Avatar, Act, SectionHeader } from '../ui/atoms.jsx'
 import { InlineConfirm, DashedAction } from '../ui/molecules.jsx'
 
@@ -32,7 +32,7 @@ export function Sidebar({ app }) {
             <span style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px">{p.name}</span>
             {S.confirmDel !== p.id ? (
               <Act style="display:flex;gap:8px;align-items:center">
-                <span>{life(p)}</span>
+                <span>{life(app.dated(p))}</span>
                 <span onClick={(e) => { e.stopPropagation(); app.setState({ confirmDel: p.id }) }} title="supprimer" style="font-size:11px;cursor:pointer">×</span>
               </Act>
             ) : (
@@ -51,7 +51,9 @@ export function Sidebar({ app }) {
           <div key={e.id} data-row data-sel={S.sel.kind === 'event' && S.sel.id === e.id ? '1' : null} onClick={() => app.select('event', e.id)} style="display:flex;align-items:center;gap:9px;padding:6px 14px;cursor:pointer">
             <span style="font-size:10px;color:var(--main);flex:0 0 62px">{fmt(e.date)}</span>
             <span style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px">{e.title}</span>
-            <Act>{e.type}</Act>
+            {!eventLinks(e.type, e.parts.map(p => p[1]))
+              ? <span title="n'apparaît pas dans l'arbre : rôles à compléter" style="font-size:11px;color:var(--err);flex:0 0 auto">!</span>
+              : <Act>{e.type}</Act>}
           </div>
         ))}
 

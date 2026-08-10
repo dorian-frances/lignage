@@ -1,4 +1,4 @@
-import { EVENT_TYPES, ROLES, life, focusRef } from '../util.js'
+import { EVENT_TYPES, ROLES, life, focusRef, eventLinks, missingRolesHint } from '../util.js'
 import { Avatar, Act, Hl, SectionLabel } from '../ui/atoms.jsx'
 import { LabeledInput, DashedAction } from '../ui/molecules.jsx'
 
@@ -22,22 +22,14 @@ export function EventPanel({ app }) {
 
   // Un événement dont les rôles ne sont pas ceux attendus n'apparaîtra nulle
   // part dans l'arbre : on le signale avant l'enregistrement.
-  const roles = d.parts.map(p => p[1])
-  const t = (d.type || '').trim().toLowerCase()
-  const relie = t === 'naissance'
-    ? roles.includes('enfant') && (roles.includes('père') || roles.includes('mère'))
-    : t === 'mariage'
-      ? roles.filter(r => r === 'époux' || r === 'épouse').length >= 2
-      : true
-  const manque = t === 'naissance'
-    ? 'les rôles « enfant » et « père » ou « mère »'
-    : 'deux personnes avec les rôles « époux » et « épouse »'
+  const relie = eventLinks(d.type, d.parts.map(p => p[1]))
+  const manque = missingRolesHint(d.type)
 
   return (
     <div onClick={() => app.setState({ panelOpen: false })} style="position:fixed;inset:0;background:rgba(0,0,0,.4);display:flex;justify-content:flex-end;z-index:50">
       <div onClick={(e) => e.stopPropagation()} style="width:min(460px,94vw);height:100%;background:var(--bg);border-left:1px solid var(--line);overflow-y:auto;animation:slide .16s ease-out">
         <div style="display:flex;align-items:center;justify-content:space-between;padding:16px 20px;border-bottom:1px solid var(--line)">
-          <span style="font-size:13px">nouvel événement</span>
+          <span style="font-size:13px">{d.id ? "modifier l'événement" : 'nouvel événement'}</span>
           <span onClick={() => app.setState({ panelOpen: false })} style="font-size:10px;color:var(--sub);cursor:pointer">esc</span>
         </div>
 
@@ -121,7 +113,7 @@ export function EventPanel({ app }) {
             {pf.map(p => (
               <div key={p.id} data-row onClick={() => addPart(p.id)} style="display:flex;align-items:center;gap:10px;padding:6px;cursor:pointer">
                 <span style="flex:1;font-size:12px"><Hl text={p.name} q={d.pq} /></span>
-                <span style="font-size:10px;color:var(--sub)">{life(p)}</span>
+                <span style="font-size:10px;color:var(--sub)">{life(app.dated(p))}</span>
               </div>
             ))}
             {canCreateP && (

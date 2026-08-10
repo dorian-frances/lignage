@@ -18,6 +18,25 @@ export const defaultRole = (type, i) => (DEFAULT_ROLES[(type || '').trim().toLow
 // Rôles qui font effectivement naître un lien dans l'arbre, par type.
 export const linkingRoles = (type) => DEFAULT_ROLES[(type || '').trim().toLowerCase()] || []
 
+// Un événement ne rejoint l'arbre que si ses rôles sont ceux attendus : sinon
+// il existe bien, mais ne relie personne.
+export const eventLinks = (type, roles) => {
+  const t = (type || '').trim().toLowerCase()
+  // Une naissance sans parents connus est légitime — c'est une racine de
+  // l'arbre : elle ne relie personne, mais elle date la fiche. On ne signale
+  // que les cas où des personnes sont rattachées sans rôle exploitable.
+  if (t === 'naissance') return roles.length < 2 || (roles.includes('enfant') && (roles.includes('père') || roles.includes('mère')))
+  if (t === 'mariage') return roles.filter(r => r === 'époux' || r === 'épouse').length >= 2
+  return true
+}
+
+export const missingRolesHint = (type) => {
+  const t = (type || '').trim().toLowerCase()
+  if (t === 'naissance') return 'les rôles « enfant » et « père » ou « mère »'
+  if (t === 'mariage') return 'deux personnes avec les rôles « époux » et « épouse »'
+  return ''
+}
+
 export const ini = (n) => n ? n.split(' ').map(w => w[0]).join('').slice(0, 2).toUpperCase() : ''
 export const fmt = (d) => d ? d.split('-').join('.') : '—'
 export const yr = (d) => d ? d.slice(0, 4) : ''
