@@ -2,6 +2,7 @@ import { Component } from 'preact'
 import * as db from './db.js'
 import { seedPeople, seedEvents, seedPlaces } from './seed.js'
 import { EVENT_TYPES, fmt, life, slug, linkingRoles } from './util.js'
+import * as M from './model.js'
 import { Header } from './components/header.jsx'
 import { Sidebar } from './components/sidebar.jsx'
 import { PersonView } from './components/person.jsx'
@@ -126,74 +127,24 @@ export class App extends Component {
   P(id) { return this.state.people.find(p => p.id === id) }
   L(id) { return this.state.places.find(p => p.id === id) }
 
-  // Naissance et décès appartiennent aux événements, pas à la fiche : saisir
-  // l'événement doit suffire à dater la carte d'identité. L'index est recalculé
-  // quand le tableau d'événements change (setState en produit un nouveau).
+  // L'index des dates est recalculé quand le tableau d'événements change
+  // (setState en produit toujours un nouveau).
   vitals() {
-    if (this._vitalsFor === this.state.events) return this._vitals
-    const m = {}
-    const subject = (e, role) => (e.parts.find(p => p[1] === role) || e.parts.find(p => p[1] === 'sujet') || [])[0]
-    for (const e of this.state.events) {
-      if (e.type === 'naissance') {
-        const who = subject(e, 'enfant')
-        if (who && !(m[who] || {}).birth) m[who] = { ...m[who], birth: e.date || null, bp: e.place || null }
-      } else if (e.type === 'décès') {
-        const who = subject(e, 'défunt')
-        if (who && !(m[who] || {}).death) m[who] = { ...m[who], death: e.date || null, dp: e.place || null }
-      }
+    if (this._vitalsFor !== this.state.events) {
+      this._vitals = M.vitalsIndex(this.state.events)
+      this._vitalsFor = this.state.events
     }
-    this._vitalsFor = this.state.events
-    this._vitals = m
-    return m
+    return this._vitals
   }
+  dated(p) { return M.datedPerson(p, this.vitals()) }
 
-  // Fiche enrichie des dates déduites. Les champs stockés servent de repli
-  // (données importées ou saisies avant que l'événement n'existe).
-  dated(p) {
-    if (!p) return p
-    const v = this.vitals()[p.id] || {}
-    return {
-      ...p,
-      birth: v.birth || p.birth || null, bp: v.bp || p.bp || null,
-      death: v.death || p.death || null, dp: v.dp || p.dp || null
-    }
-  }
-  evOf(id) { return this.state.events.filter(e => e.parts.some(x => x[0] === id)).sort((a, b) => a.date < b.date ? -1 : 1) }
+  evOf(id) { return M.eventsOf(this.state, id) }
   roleIn(e, id) { const f = e.parts.find(x => x[0] === id); return f ? f[1] : '' }
-  parents(id) {
-    const e = this.state.events.find(x => x.type === 'naissance' && x.parts.some(p => p[0] === id && p[1] === 'enfant'))
-    return e ? e.parts.filter(p => p[1] === 'père' || p[1] === 'mère').map(p => p[0]) : []
-  }
-  children(id) {
-    return this.state.events
-      .filter(e => e.type === 'naissance' && e.parts.some(p => p[0] === id && (p[1] === 'père' || p[1] === 'mère')))
-      .map(e => (e.parts.find(p => p[1] === 'enfant') || [])[0]).filter(Boolean)
-  }
-  spouses(id) {
-    const out = []
-    this.state.events.filter(e => e.type === 'mariage').forEach(e => {
-      const me = e.parts.find(p => p[0] === id && (p[1] === 'époux' || p[1] === 'épouse'))
-      if (me) e.parts.forEach(p => { if (p[0] !== id && (p[1] === 'époux' || p[1] === 'épouse')) out.push(p[0]) })
-    })
-    return out
-  }
-  // Personnes à placer côte à côte dans l'arbre : les conjoints, mais aussi
-  // les parents d'un même enfant, qu'un mariage ait été saisi ou non.
-  partners(id) {
-    const out = new Set(this.spouses(id))
-    this.state.events.filter(e => e.type === 'naissance').forEach(e => {
-      const ps = e.parts.filter(p => p[1] === 'père' || p[1] === 'mère').map(p => p[0])
-      if (ps.includes(id)) ps.forEach(p => { if (p !== id) out.add(p) })
-    })
-    return [...out]
-  }
-  siblings(id) {
-    const ps = this.parents(id)
-    if (!ps.length) return []
-    const s = new Set()
-    ps.forEach(p => this.children(p).forEach(c => { if (c !== id) s.add(c) }))
-    return [...s]
-  }
+  parents(id) { return M.parentsOf(this.state, id) }
+  children(id) { return M.childrenOf(this.state, id) }
+  spouses(id) { return M.spousesOf(this.state, id) }
+  partners(id) { return M.partnersOf(this.state, id) }
+  siblings(id) { return M.siblingsOf(this.state, id) }
   names(ids) { return ids.length ? ids.map(i => (this.P(i) || {}).name).join(', ') : '—' }
 
   // ---- navigation ----
@@ -271,10 +222,7 @@ export class App extends Component {
   }
   delPerson(id) {
     this.setState(s => {
-      const events = s.events
-        .map(e => ({ ...e, parts: e.parts.filter(x => x[0] !== id) }))
-        .filter(e => e.parts.length)
-      const people = s.people.filter(p => p.id !== id)
+      const { people, events } = M.detachPerson(s, id)
       const sel = s.sel.kind === 'person' && s.sel.id === id
         ? { kind: 'person', id: (people[0] || {}).id }
         : s.sel
@@ -343,13 +291,9 @@ export class App extends Component {
       type: t, date: d.date || '', place: pl ? pl.id : null,
       parts: d.parts, title: d.title || t, note: d.note, source: d.source || 'saisie manuelle'
     }
-    if (d.id) {
-      this.setState(s => ({ events: s.events.map(x => x.id === d.id ? ev : x), panelOpen: false, draft: null }), () => this.persistLocal())
-      db.updateEvent(ev)
-    } else {
-      this.setState(s => ({ events: s.events.concat([ev]), panelOpen: false, draft: null }), () => this.persistLocal())
-      db.insertEvent(ev)
-    }
+    this.setState(s => ({ events: M.upsertEvent(s.events, ev), panelOpen: false, draft: null }), () => this.persistLocal())
+    if (d.id) db.updateEvent(ev)
+    else db.insertEvent(ev)
   }
 
   importSeed() {

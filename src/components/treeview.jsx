@@ -44,10 +44,13 @@ export function TreeView({ app }) {
               onClick={() => app.select('person', p.id)}
               onMouseEnter={() => app.setState({ hover: p.id })}
               onMouseLeave={() => app.setState({ hover: null })}
-              style={`position:absolute;left:${pos[p.id].x}px;top:${pos[p.id].y}px;width:${NODE_W}px;height:64px;padding:10px 12px;cursor:pointer;border:1px solid var(--line);border-left:2px solid ${selected ? 'var(--main)' : 'var(--line)'};background:var(--bg);display:flex;flex-direction:column;justify-content:center;gap:3px`}
+              style={`position:absolute;left:${pos[p.id].x}px;top:${pos[p.id].y}px;width:${NODE_W}px;height:64px;padding:10px 12px;cursor:pointer;border:1px solid var(--line);border-left:2px solid ${selected ? 'var(--main)' : 'var(--line)'};background:var(--bg);display:flex;flex-direction:column;justify-content:center;gap:3px;overflow:hidden`}
+              title={`${p.name}${p.job ? ' · ' + p.job : ''}`}
             >
               <span style="font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">{p.name}</span>
-              <span style="font-size:10px;color:var(--sub)">{life(app.dated(p))}{p.job ? ' · ' + p.job : ''}</span>
+              {/* Une profession longue passerait sur deux lignes et chasserait le
+                  nom hors du cadre, dont la hauteur est fixe : on tronque. */}
+              <span style="font-size:10px;color:var(--sub);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">{life(app.dated(p))}{p.job ? ' · ' + p.job : ''}</span>
             </div>
           )
         })}

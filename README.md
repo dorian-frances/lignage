@@ -86,11 +86,20 @@ Vercel crée une URL unique par branche et par commit (`lignage-<hash>-<compte>.
 
 En ajoutant un domaine sur Vercel, penser à reporter la nouvelle origine dans la *Site URL* et les *Redirect URLs* de Supabase (là encore avec et sans `/**`).
 
+## Tests
+
+```bash
+pnpm test
+```
+
+Les tests couvrent le cœur du modèle — celui d'où viennent les régressions : relations déduites des événements, dates de naissance et de décès, mise en page et tracés de l'arbre, masque de saisie des dates, attribution automatique des rôles. Chaque défaut corrigé a son test, pour qu'il ne revienne pas.
+
 ## Structure du code
 
 - `src/ui/atoms.jsx`, `src/ui/molecules.jsx` — design atomique : briques réutilisables (`Avatar`, `Tag`, `SectionLabel`, `Hl` pour la surbrillance, `LabeledInput`, `InlineConfirm`…) ;
 - `src/components/` — les vues (organismes) qui composent ces briques : sidebar, fiche personne, arbre, palette, panneau d'événement, sélecteur d'arbres ;
-- `src/util.js` — helpers purs (formatage, initiales, surbrillance) ;
+- `src/model.js` — le cœur du modèle, sans dépendance à Preact : relations, dates déduites, enregistrement d'un événement. C'est ce que couvrent les tests ;
+- `src/util.js` — helpers purs (formatage, initiales, surbrillance, masque de date, rôles par défaut) ;
 - `src/db.js` — la couche de persistance (Supabase ou localStorage), seule à connaître le backend ;
 - `src/tree.js` — le calcul de l'arbre (générations, positions, tracés).
 

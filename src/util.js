@@ -57,5 +57,16 @@ export const hl = (text, q) => {
 
 export const slug = (n) => n.toLowerCase().normalize('NFD').replace(/[^a-z0-9]+/g, '').slice(0, 12) + '_' + Math.random().toString(36).slice(2, 7)
 
+// Masque AAAA-MM-JJ : on ne garde que les chiffres et les tirets se placent
+// d'eux-mêmes. Comme aucun tiret n'est ajouté avant le chiffre qui le suit,
+// l'effacement arrière les retire sans blocage. Une date partielle (l'année
+// seule, ou année-mois) reste valide : c'est courant en généalogie.
+export const maskDate = (raw) => {
+  const d = (raw || '').replace(/\D/g, '').slice(0, 8)
+  if (d.length <= 4) return d
+  if (d.length <= 6) return d.slice(0, 4) + '-' + d.slice(4)
+  return d.slice(0, 4) + '-' + d.slice(4, 6) + '-' + d.slice(6)
+}
+
 // Callback-ref : focus au montage (autofocus fiable en rendu dynamique).
 export const focusRef = (el) => { if (el && !el.__focused) { el.__focused = true; el.focus() } }
