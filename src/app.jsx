@@ -32,19 +32,25 @@ export class App extends Component {
 
   async componentDidMount() {
     window.addEventListener('keydown', this.onKey)
-    if (db.mode === 'supabase') {
-      const session = await db.getSession()
-      db.onAuthChange((s) => {
-        const hadSession = !!this.state.session
-        this.setState({ session: s })
-        if (s && !hadSession) this.initTrees()
-      })
-      this.setState({ session })
-      if (session) await this.initTrees()
-      else this.setState({ loading: false })
-    } else {
-      await this.initTrees()
-    }
+    if (db.mode !== 'supabase') return this.initTrees()
+
+    // getSession() attend la fin de l'initialisation, y compris la lecture du
+    // jeton laissé dans l'URL au retour de Google.
+    const session = await db.getSession()
+    this.userId = session?.user?.id || null
+    // onAuthChange rejoue la session courante dès l'abonnement : on ne réagit
+    // qu'à un vrai changement de compte, sinon l'arbre serait chargé deux fois.
+    db.onAuthChange((s) => {
+      const uid = s?.user?.id || null
+      if (uid === this.userId) return
+      this.userId = uid
+      this.setState({ session: s })
+      if (s) this.initTrees()
+      else this.setState({ tree: null, trees: [], people: [], events: [], places: [], loading: false })
+    })
+    this.setState({ session })
+    if (session) this.initTrees()
+    else this.setState({ loading: false })
   }
 
   componentWillUnmount() { window.removeEventListener('keydown', this.onKey) }

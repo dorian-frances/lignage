@@ -27,9 +27,9 @@ Sans fichier `.env`, l'application démarre en mode local avec la famille Vasseu
 ## Brancher Supabase
 
 1. Créer un projet sur [supabase.com](https://supabase.com).
-2. Dans l'éditeur SQL, exécuter [`supabase/schema.sql`](supabase/schema.sql).
-3. Activer le provider **Google** : *Authentication → Providers → Google* (créer un client OAuth dans la [console Google Cloud](https://console.cloud.google.com/apis/credentials), avec comme redirect URI le callback affiché par Supabase, du type `https://<ref>.supabase.co/auth/v1/callback`).
-4. Dans *Authentication → URL Configuration*, ajouter l'URL de l'app (en dev : `http://localhost:5173`) aux *Redirect URLs*.
+2. Dans l'éditeur SQL, exécuter [`supabase/schema.sql`](supabase/schema.sql) (tables, RLS par propriétaire, fonctions).
+3. Créer un client OAuth dans la [console Google Cloud](https://console.cloud.google.com/apis/credentials) — voir « Qui redirige vers qui » ci-dessous — puis coller le *Client ID* et le *Client Secret* dans *Authentication → Providers → Google*.
+4. Dans *Authentication → URL Configuration*, renseigner la *Site URL* et les *Redirect URLs* (voir le tableau plus bas).
 5. Copier `.env.example` vers `.env` et renseigner :
 
 ```
@@ -38,6 +38,53 @@ VITE_SUPABASE_ANON_KEY=<clé anon>
 ```
 
 6. Relancer `pnpm dev`. L'écran de connexion Google apparaît ; une fois connecté, le sélecteur d'arbres permet d'en créer un, et la barre latérale d'un arbre vide propose d'importer le jeu de démonstration.
+
+> La clé `anon` est **publique** par nature : elle est incluse dans le bundle envoyé au navigateur. Ce sont les politiques RLS qui protègent les données, pas le secret de cette clé. Ne jamais exposer en revanche la clé `service_role`.
+
+### Qui redirige vers qui
+
+C'est la source de confusion habituelle : **Google ne connaît que Supabase, jamais l'application**.
+
+1. l'app appelle `signInWithOAuth({ redirectTo: window.location.origin })` ;
+2. Supabase envoie l'utilisateur chez Google ;
+3. Google renvoie vers **le callback Supabase** — la seule URL à déclarer dans la console Google : `https://<ref>.supabase.co/auth/v1/callback` ;
+4. Supabase renvoie enfin vers l'app à l'adresse `redirectTo`, **à condition qu'elle figure dans les *Redirect URLs*** ; sinon l'utilisateur atterrit sur la *Site URL*.
+
+Comme l'app utilise `window.location.origin`, elle s'adapte toute seule à l'environnement (local, préproduction, production) : il n'y a qu'à autoriser les origines côté Supabase.
+
+## Déploiement sur Vercel
+
+Aucun `vercel.json` n'est nécessaire : Vercel détecte Vite (`pnpm build` → `dist`) et pnpm via le `packageManager` du `package.json`.
+
+1. **Importer le dépôt** sur [vercel.com/new](https://vercel.com/new). Laisser les réglages détectés tels quels.
+2. **Variables d'environnement** — *Project Settings → Environment Variables*, pour les trois environnements (Production, Preview, Development) :
+
+   | Nom | Valeur |
+   |---|---|
+   | `VITE_SUPABASE_URL` | `https://<ref>.supabase.co` |
+   | `VITE_SUPABASE_ANON_KEY` | la clé `anon` |
+
+   Vite **fige ces valeurs au moment du build** : après tout ajout ou modification, il faut relancer un déploiement pour qu'elles soient prises en compte. Sans elles, le build réussit mais l'app démarre en mode local (localStorage), sans authentification.
+3. **Déclarer les URLs côté Supabase** — *Authentication → URL Configuration* :
+
+   | Champ | Valeur |
+   |---|---|
+   | Site URL | `https://lignage.vercel.app` (l'URL de production) |
+   | Redirect URLs | `http://localhost:5173`, `http://localhost:5173/**`, `https://lignage.vercel.app`, `https://lignage.vercel.app/**` |
+
+   Ajouter **les deux formes**, avec et sans `/**` : `window.location.origin` ne contient pas de barre oblique finale, et le motif `/**` seul ne couvre pas toujours l'URL nue. C'est la cause la plus fréquente d'un `redirect_uri` refusé après le retour de Google.
+4. **Console Google Cloud** — dans le client OAuth, *Authorized redirect URIs* ne contient **que** `https://<ref>.supabase.co/auth/v1/callback`. Aucune URL Vercel n'y a sa place. (Le champ *Authorized JavaScript origins* peut rester vide : l'échange se fait côté serveur Supabase.)
+
+### Déploiements de préversion
+
+Vercel crée une URL unique par branche et par commit (`lignage-<hash>-<compte>.vercel.app`), qui ne sera pas dans la liste d'autorisation : la connexion Google échouera sur ces déploiements. Deux options :
+
+- les ignorer et ne tester l'authentification qu'en local et en production — le plus sûr ;
+- ajouter un motif générique aux *Redirect URLs*, par exemple `https://lignage-*-<compte>.vercel.app/**`. À garder le plus étroit possible : tout domaine autorisé est un domaine vers lequel un jeton de session peut être renvoyé.
+
+### Domaine personnalisé
+
+En ajoutant un domaine sur Vercel, penser à reporter la nouvelle origine dans la *Site URL* et les *Redirect URLs* de Supabase (là encore avec et sans `/**`).
 
 ## Structure du code
 
