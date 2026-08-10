@@ -102,6 +102,44 @@ describe('formatage', () => {
   it('ne prétend pas connaître un âge sans date de naissance', () => {
     expect(age({ birth: null, death: null })).toBe('—')
   })
+})
+
+describe('âge — l’anniversaire de l’année en cours', () => {
+  const le = (s) => new Date(s + 'T12:00:00')
+
+  it('ne compte pas l’année en cours tant que l’anniversaire n’est pas passé', () => {
+    // Né le 11 décembre 1999, au 10 août 2026 : 26 ans, pas 27
+    expect(age({ birth: '1999-12-11', death: null }, le('2026-08-10'))).toBe('26 ans')
+  })
+
+  it('compte l’année dès le jour de l’anniversaire', () => {
+    expect(age({ birth: '1999-12-11', death: null }, le('2026-12-11'))).toBe('27 ans')
+    expect(age({ birth: '1999-12-11', death: null }, le('2026-12-12'))).toBe('27 ans')
+  })
+
+  it('ne la compte pas la veille', () => {
+    expect(age({ birth: '1999-12-11', death: null }, le('2026-12-10'))).toBe('26 ans')
+  })
+
+  it('applique la même règle à l’âge au décès', () => {
+    // Mort en janvier, avant son anniversaire de mars
+    expect(age({ birth: '1888-03-14', death: '1957-01-02' })).toBe('68 ans (au décès)')
+    expect(age({ birth: '1888-03-14', death: '1957-03-14' })).toBe('69 ans (au décès)')
+  })
+
+  it('signale une approximation quand la date est partielle', () => {
+    expect(age({ birth: '1999', death: null }, le('2026-08-10'))).toBe('≈ 27 ans')
+    expect(age({ birth: '1830', death: '1900' })).toBe('≈ 70 ans (au décès)')
+  })
+
+  it('gère un mois connu sans le jour', () => {
+    expect(age({ birth: '1999-12', death: null }, le('2026-08-10'))).toBe('26 ans')
+    expect(age({ birth: '1999-08', death: null }, le('2026-08-10'))).toBe('27 ans')
+  })
+
+  it('ne renvoie pas d’âge négatif sur une date incohérente', () => {
+    expect(age({ birth: '2030-01-01', death: null }, le('2026-08-10'))).toBe('—')
+  })
 
   it('met en surbrillance la portion recherchée', () => {
     expect(hl('Suzanne Delcourt', 'zan')).toEqual({ a: 'Su', b: 'zan', c: 'ne Delcourt' })

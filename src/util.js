@@ -41,10 +41,29 @@ export const ini = (n) => n ? n.split(' ').map(w => w[0]).join('').slice(0, 2).t
 export const fmt = (d) => d ? d.split('-').join('.') : '—'
 export const yr = (d) => d ? d.slice(0, 4) : ''
 export const life = (p) => p.birth ? yr(p.birth) + '–' + (p.death ? yr(p.death) : '') : '—'
-export const age = (p) => {
+// Découpe une date partielle : « 1999 », « 1999-12 » ou « 1999-12-11 ».
+const dateParts = (d) => {
+  const [y, m, j] = (d || '').split('-')
+  return [y ? +y : null, m ? +m : null, j ? +j : null]
+}
+
+const isoToday = (now) => `${now.getFullYear()}-${now.getMonth() + 1}-${now.getDate()}`
+
+// Âge révolu : on retire une année tant que l'anniversaire de l'année en cours
+// n'est pas passé. Une date partielle (l'année seule) ne permet qu'un ordre de
+// grandeur — on le signale plutôt que d'afficher un chiffre faussement précis.
+export const age = (p, now = new Date()) => {
   if (!p.birth) return '—'
-  const end = p.death ? +yr(p.death) : new Date().getFullYear()
-  return (end - +yr(p.birth)) + ' ans' + (p.death ? ' (au décès)' : '')
+  const [ny, nm, nj] = dateParts(p.birth)
+  const [fy, fm, fj] = dateParts(p.death || isoToday(now))
+  if (ny == null || fy == null) return '—'
+
+  let n = fy - ny
+  const comparable = nm != null && fm != null
+  if (comparable && (fm < nm || (fm === nm && nj != null && fj != null && fj < nj))) n -= 1
+  if (n < 0) return '—'
+
+  return (comparable ? '' : '≈ ') + n + ' ans' + (p.death ? ' (au décès)' : '')
 }
 
 // Découpe `text` autour de la première occurrence de `q` (pour surbrillance).
