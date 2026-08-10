@@ -7,6 +7,19 @@ const GAP_COUPLE = 30
 const GAP_UNIT = 90
 const ROW_H = 150
 
+// Ordonne un réseau de partenaires sur une ligne. Le cas qui compte : une
+// personne ayant eu des enfants avec plusieurs partenaires doit être placée
+// entre eux (Jocelyn — Carole — Guillaume). Sinon le trait de couple traverse
+// la carte d'un tiers, et la descente vers l'enfant — qui part du milieu du
+// couple — semble sortir de la mauvaise personne.
+function ordonnerPartenaires(groupe, adj, byBirth) {
+  if (groupe.length <= 2) return groupe.slice().sort(byBirth)
+  const pivot = groupe.slice().sort((a, b) => adj[b].size - adj[a].size)[0]
+  const autres = groupe.filter(n => n !== pivot).sort(byBirth)
+  const moitie = Math.ceil(autres.length / 2)
+  return [...autres.slice(0, moitie), pivot, ...autres.slice(moitie)]
+}
+
 export function layoutTree(people, { parentsOf, childrenOf, spousesOf }) {
   const ids = people.map(p => p.id)
   const byId = Object.fromEntries(people.map(p => [p.id, p]))
@@ -33,15 +46,30 @@ export function layoutTree(people, { parentsOf, childrenOf, spousesOf }) {
   const pos = {}
   const genLevels = Object.keys(rows).map(Number).sort((a, b) => a - b)
 
+  const byBirth = (a, b) => ((byId[a] || {}).birth || '9999') < ((byId[b] || {}).birth || '9999') ? -1 : 1
+
   for (const g of genLevels) {
+    const inRow = new Set(rows[g])
+    const adj = {}
+    for (const id of rows[g]) adj[id] = new Set(spousesOf(id).filter(s => inRow.has(s)))
+
+    // Une unité regroupe tout un réseau de partenaires, pas seulement un couple :
+    // quelqu'un peut avoir eu des enfants avec plusieurs personnes, et toutes
+    // doivent rester voisines (cf. ordonnerPartenaires).
     const placed = new Set()
     const units = []
-    const sorted = rows[g].slice().sort((a, b) => (byId[a].birth || '9999') < (byId[b].birth || '9999') ? -1 : 1)
-    for (const id of sorted) {
+    for (const id of rows[g].slice().sort(byBirth)) {
       if (placed.has(id)) continue
-      placed.add(id)
-      const partner = spousesOf(id).find(s => gen[s] === g && !placed.has(s))
-      if (partner) { placed.add(partner); units.push([id, partner]) } else units.push([id])
+      const groupe = []
+      const pile = [id]
+      while (pile.length) {
+        const n = pile.pop()
+        if (placed.has(n)) continue
+        placed.add(n)
+        groupe.push(n)
+        for (const s of adj[n]) if (!placed.has(s)) pile.push(s)
+      }
+      units.push(ordonnerPartenaires(groupe, adj, byBirth))
     }
     // Ordonner les unités sous leurs parents quand c'est possible.
     const key = (unit) => {

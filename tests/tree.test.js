@@ -50,6 +50,83 @@ describe('mise en page de l’arbre', () => {
   })
 })
 
+// Carole a eu un enfant avec Jocelyn, puis un autre avec Guillaume.
+// Elle est ici l'aînée des trois : un simple tri par date de naissance la
+// placerait donc en bout de rangée, ce qui suffit à casser les tracés.
+const deuxUnions = () => ({
+  people: [
+    personne('carole', 'Carole', '1961-01-01'),
+    personne('jocelyn', 'Jocelyn', '1963-01-01'),
+    personne('guillaume', 'Guillaume', '1967-01-01'),
+    personne('dorian', 'Dorian', '1992-04-17'),
+    personne('marie', 'Marie', '1999-06-02')
+  ],
+  places: [],
+  events: [
+    { id: 'n1', type: 'naissance', date: '1992-04-17', place: null, parts: [['dorian', 'enfant'], ['jocelyn', 'père'], ['carole', 'mère']], title: 'n1' },
+    { id: 'n2', type: 'naissance', date: '1999-06-02', place: null, parts: [['marie', 'enfant'], ['guillaume', 'père'], ['carole', 'mère']], title: 'n2' }
+  ]
+})
+
+describe('unions multiples — un parent commun à deux couples', () => {
+  it('place le parent commun entre ses deux partenaires', () => {
+    const s = deuxUnions()
+    const { pos } = layoutTree(s.people, helpers(s))
+    const xs = [pos.jocelyn.x, pos.carole.x, pos.guillaume.x]
+    // Carole ne doit jamais se retrouver à une extrémité : sinon un trait de
+    // couple traverserait la carte de l'autre partenaire.
+    expect(Math.min(...xs)).not.toBe(pos.carole.x)
+    expect(Math.max(...xs)).not.toBe(pos.carole.x)
+  })
+
+  it('garde chaque couple adjacent', () => {
+    const s = deuxUnions()
+    const { pos } = layoutTree(s.people, helpers(s))
+    const ecart = (a, b) => Math.abs(pos[a].x - pos[b].x)
+    expect(ecart('carole', 'jocelyn')).toBeLessThanOrEqual(NODE_W + 40)
+    expect(ecart('carole', 'guillaume')).toBeLessThanOrEqual(NODE_W + 40)
+  })
+
+  it('fait descendre chaque enfant d’entre ses propres parents', () => {
+    const s = deuxUnions()
+    const { pos } = layoutTree(s.people, helpers(s))
+    const paths = treePaths(pos, s.events, { curved: false, isLit: () => true, hover: null })
+    const centre = (id) => pos[id].x + NODE_W / 2
+    const depart = (d) => parseFloat(d.slice(1).split(',')[0])
+    const descentes = paths.filter(p => p.d.includes('V'))
+
+    const versDorian = descentes.find(p => p.d.includes('H' + centre('dorian')))
+    const versMarie = descentes.find(p => p.d.includes('H' + centre('marie')))
+    expect(versDorian).toBeDefined()
+    expect(versMarie).toBeDefined()
+
+    const entre = (x, a, b) => x > Math.min(centre(a), centre(b)) && x < Math.max(centre(a), centre(b))
+    expect(entre(depart(versDorian.d), 'jocelyn', 'carole')).toBe(true)
+    expect(entre(depart(versMarie.d), 'guillaume', 'carole')).toBe(true)
+
+    // Surtout : le départ ne doit jamais surplomber la carte d'un tiers, sans
+    // quoi l'enfant paraît descendre de la mauvaise personne.
+    const surLaCarteDe = (x, id) => x > pos[id].x && x < pos[id].x + NODE_W
+    expect(surLaCarteDe(depart(versMarie.d), 'jocelyn')).toBe(false)
+    expect(surLaCarteDe(depart(versDorian.d), 'guillaume')).toBe(false)
+  })
+
+  it('ne relie jamais les deux partenaires entre eux', () => {
+    const s = deuxUnions()
+    const { pos } = layoutTree(s.people, helpers(s))
+    const paths = treePaths(pos, s.events, { curved: false, isLit: () => true, hover: null })
+    const couples = paths.filter(p => p.d.includes('H') && !p.d.includes('V'))
+    // Deux traits de couple exactement : Carole—Jocelyn et Carole—Guillaume
+    expect(couples).toHaveLength(2)
+    // Aucun ne doit enjamber la carte du milieu
+    const largeur = (d) => {
+      const [de, a] = d.split(' H')
+      return Math.abs(parseFloat(a) - parseFloat(de.slice(1).split(',')[0]))
+    }
+    couples.forEach(c => expect(largeur(c.d)).toBeLessThanOrEqual(NODE_W))
+  })
+})
+
 describe('tracés de l’arbre', () => {
   const tracer = (s) => {
     const { pos } = layoutTree(s.people, helpers(s))
