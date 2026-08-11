@@ -3,7 +3,9 @@ import { layoutTree, treePaths, NODE_W } from '../tree.js'
 
 export function TreeView({ app }) {
   const S = app.state
-  const { pos, generations, width, height } = layoutTree(S.people, {
+  // Les dates viennent des événements : sans cela le départage chronologique
+  // de la mise en page serait inerte pour toute fiche saisie dans l'app.
+  const { pos, generations, width, height } = layoutTree(S.people.map(p => app.dated(p)), {
     parentsOf: (id) => app.parents(id),
     childrenOf: (id) => app.children(id),
     spousesOf: (id) => app.partners(id)

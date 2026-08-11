@@ -1,23 +1,92 @@
 // Calcul de l'arbre : générations et positions dérivées des événements
 // de type naissance (liens parents/enfant) et mariage (couples).
+//
+// L'ordre des personnes sur une rangée n'est pas arbitraire : il est choisi
+// pour éviter que les traits se croisent, par l'heuristique du barycentre
+// (cadre de Sugiyama). Chaque personne « veut » se placer sous ses parents ;
+// on trie chaque rangée selon cette envie, en alternant passes descendantes et
+// montantes, et on garde l'ordre qui produit le moins de croisements.
 
 export const NODE_W = 180
 export const NODE_H = 64
 const GAP_COUPLE = 30
 const GAP_UNIT = 90
 const ROW_H = 150
+const PASSES = 8
 
-// Ordonne un réseau de partenaires sur une ligne. Le cas qui compte : une
-// personne ayant eu des enfants avec plusieurs partenaires doit être placée
-// entre eux (Jocelyn — Carole — Guillaume). Sinon le trait de couple traverse
-// la carte d'un tiers, et la descente vers l'enfant — qui part du milieu du
-// couple — semble sortir de la mauvaise personne.
-function ordonnerPartenaires(groupe, adj, byBirth) {
-  if (groupe.length <= 2) return groupe.slice().sort(byBirth)
+const moyenne = (xs) => xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : null
+
+// Position de chaque personne dans sa rangée, groupes aplatis.
+const positions = (groupes) => {
+  const m = {}
+  let i = 0
+  for (const gr of groupes) for (const id of gr) m[id] = i++
+  return m
+}
+
+// Barycentre : position moyenne des voisins d'une personne dans la rangée
+// adjacente. `null` quand elle n'y a aucun voisin — on ne saura pas où la
+// mettre, et elle ne doit alors pas bouger.
+const barycentre = (id, voisinsDe, idx) =>
+  moyenne(voisinsDe(id).map(x => idx[x]).filter(x => x !== undefined))
+
+// Tri partiel : seuls les éléments porteurs d'un score sont réordonnés entre
+// eux ; ceux qui n'en ont pas conservent leur emplacement. C'est la variante
+// habituelle du barycentre — sans quoi une personne sans parents connus se
+// retrouverait arbitrairement rejetée à une extrémité.
+function trierEnPlace(elems, score) {
+  const fixes = new Map()
+  const mobiles = []
+  elems.forEach((e, i) => {
+    const s = score(e)
+    if (s == null) fixes.set(i, e)
+    else mobiles.push({ e, s })
+  })
+  mobiles.sort((a, b) => a.s - b.s)
+  const out = []
+  let k = 0
+  for (let i = 0; i < elems.length; i++) out.push(fixes.has(i) ? fixes.get(i) : mobiles[k++].e)
+  return out
+}
+
+// Ordonne un réseau de partenaires sur une ligne. Deux contraintes s'y
+// rencontrent : chaque couple doit rester adjacent (une personne à unions
+// multiples est donc placée entre ses partenaires), et chacun doit tendre vers
+// ses propres parents.
+function ordonnerPartenaires(groupe, adj, score, byBirth) {
+  if (groupe.length === 1) return groupe
+  const cle = (id) => { const s = score(id); return s == null ? Infinity : s }
+  const parScore = (a, b) => (cle(a) - cle(b)) || byBirth(a, b)
+  if (groupe.length === 2) return groupe.slice().sort(parScore)
   const pivot = groupe.slice().sort((a, b) => adj[b].size - adj[a].size)[0]
-  const autres = groupe.filter(n => n !== pivot).sort(byBirth)
+  const autres = groupe.filter(n => n !== pivot).sort(parScore)
   const moitie = Math.ceil(autres.length / 2)
   return [...autres.slice(0, moitie), pivot, ...autres.slice(moitie)]
+}
+
+// Compte les croisements réellement dessinés. Le trait qui descend vers un
+// enfant part du milieu de ses parents : c'est donc ce point qu'on compare, et
+// non chaque parent séparément. Deux traits se croisent quand leurs extrémités
+// sont dans l'ordre inverse en haut et en bas.
+export function compterCroisements(ordre, genLevels, parentsOf) {
+  let total = 0
+  for (let k = 1; k < genLevels.length; k++) {
+    const idxHaut = positions(ordre[genLevels[k - 1]])
+    const idxBas = positions(ordre[genLevels[k]])
+    const aretes = []
+    for (const gr of ordre[genLevels[k]]) {
+      for (const enfant of gr) {
+        const ps = parentsOf(enfant).map(p => idxHaut[p]).filter(x => x !== undefined)
+        if (ps.length) aretes.push([moyenne(ps), idxBas[enfant]])
+      }
+    }
+    for (let i = 0; i < aretes.length; i++) {
+      for (let j = i + 1; j < aretes.length; j++) {
+        if ((aretes[i][0] - aretes[j][0]) * (aretes[i][1] - aretes[j][1]) < 0) total++
+      }
+    }
+  }
+  return total
 }
 
 export function layoutTree(people, { parentsOf, childrenOf, spousesOf }) {
@@ -39,25 +108,25 @@ export function layoutTree(people, { parentsOf, childrenOf, spousesOf }) {
     if (!changed) break
   }
 
-  // Unités par génération : couples (même génération) côte à côte, sinon solo.
   const rows = {}
   for (const id of ids) (rows[gen[id]] = rows[gen[id]] || []).push(id)
-
-  const pos = {}
   const genLevels = Object.keys(rows).map(Number).sort((a, b) => a - b)
 
   const byBirth = (a, b) => ((byId[a] || {}).birth || '9999') < ((byId[b] || {}).birth || '9999') ? -1 : 1
 
+  // Groupes de partenaires : un réseau entier, pas seulement un couple — une
+  // personne peut avoir eu des enfants avec plusieurs autres, toutes doivent
+  // rester voisines. Ces groupes sont les blocs que l'on réordonne ensuite.
+  const adjParGen = {}
+  let ordre = {}
   for (const g of genLevels) {
     const inRow = new Set(rows[g])
     const adj = {}
     for (const id of rows[g]) adj[id] = new Set(spousesOf(id).filter(s => inRow.has(s)))
+    adjParGen[g] = adj
 
-    // Une unité regroupe tout un réseau de partenaires, pas seulement un couple :
-    // quelqu'un peut avoir eu des enfants avec plusieurs personnes, et toutes
-    // doivent rester voisines (cf. ordonnerPartenaires).
     const placed = new Set()
-    const units = []
+    const groupes = []
     for (const id of rows[g].slice().sort(byBirth)) {
       if (placed.has(id)) continue
       const groupe = []
@@ -69,22 +138,48 @@ export function layoutTree(people, { parentsOf, childrenOf, spousesOf }) {
         groupe.push(n)
         for (const s of adj[n]) if (!placed.has(s)) pile.push(s)
       }
-      units.push(ordonnerPartenaires(groupe, adj, byBirth))
+      // Dès la construction, la contrainte d'adjacence des couples s'applique :
+      // les passes suivantes peuvent ne jamais s'exécuter s'il n'y a aucun
+      // croisement à corriger, mais un pivot doit rester au centre.
+      groupes.push(ordonnerPartenaires(groupe, adj, () => null, byBirth))
     }
-    // Ordonner les unités sous leurs parents quand c'est possible.
-    const key = (unit) => {
-      const anchors = unit.flatMap(id => parentsOf(id)).map(p => pos[p]).filter(Boolean)
-      if (anchors.length) return anchors.reduce((s, p) => s + p.x, 0) / anchors.length
-      const b = byId[unit[0]].birth
-      return b ? 100000 + +b.slice(0, 4) : 200000
-    }
-    units.sort((a, b) => key(a) - key(b))
+    ordre[g] = groupes
+  }
 
+  // Une passe réordonne chaque rangée d'après la rangée voisine, du haut vers
+  // le bas (on suit les parents) ou du bas vers le haut (on suit les enfants).
+  const passe = (depart, versLeBas) => {
+    const suivant = { ...depart }
+    const niveaux = versLeBas ? genLevels.slice(1) : genLevels.slice(0, -1).reverse()
+    for (const g of niveaux) {
+      const voisine = versLeBas ? g - 1 : g + 1
+      if (!suivant[voisine]) continue
+      const idx = positions(suivant[voisine])
+      const voisinsDe = versLeBas ? parentsOf : childrenOf
+      const score = (id) => barycentre(id, voisinsDe, idx)
+      const groupes = suivant[g].map(gr => ordonnerPartenaires(gr, adjParGen[g], score, byBirth))
+      suivant[g] = trierEnPlace(groupes, gr => moyenne(gr.map(score).filter(s => s != null)))
+    }
+    return suivant
+  }
+
+  // On alterne les passes et on retient le meilleur résultat mesuré : le
+  // barycentre est une heuristique, rien ne garantit qu'une passe améliore.
+  let meilleur = ordre
+  let min = compterCroisements(ordre, genLevels, parentsOf)
+  for (let i = 0; i < PASSES && min > 0; i++) {
+    ordre = passe(ordre, i % 2 === 0)
+    const c = compterCroisements(ordre, genLevels, parentsOf)
+    if (c < min) { min = c; meilleur = ordre }
+  }
+
+  const pos = {}
+  for (const g of genLevels) {
     let x = 60
-    for (const unit of units) {
-      for (let i = 0; i < unit.length; i++) {
-        pos[unit[i]] = { x, y: g * ROW_H }
-        x += NODE_W + (i < unit.length - 1 ? GAP_COUPLE : 0)
+    for (const groupe of meilleur[g]) {
+      for (let i = 0; i < groupe.length; i++) {
+        pos[groupe[i]] = { x, y: g * ROW_H }
+        x += NODE_W + (i < groupe.length - 1 ? GAP_COUPLE : 0)
       }
       x += GAP_UNIT
     }
@@ -92,7 +187,7 @@ export function layoutTree(people, { parentsOf, childrenOf, spousesOf }) {
 
   const width = Math.max(1050, ...Object.values(pos).map(p => p.x + NODE_W + 60))
   const height = Math.max(560, ...Object.values(pos).map(p => p.y + NODE_H + 60))
-  return { pos, gen, generations: genLevels.length, width, height }
+  return { pos, gen, generations: genLevels.length, width, height, croisements: min }
 }
 
 // Tracés SVG : trait horizontal entre partenaires, descente vers chaque enfant.

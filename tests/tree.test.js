@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { layoutTree, treePaths, NODE_W } from '../src/tree.js'
+import { layoutTree, treePaths, compterCroisements, NODE_W } from '../src/tree.js'
 import { parentsOf, childrenOf, partnersOf } from '../src/model.js'
 
 const personne = (id, name, birth = null) => ({ id, name, birth, sex: null, bp: null, death: null, dp: null, job: null })
@@ -124,6 +124,76 @@ describe('unions multiples — un parent commun à deux couples', () => {
       return Math.abs(parseFloat(a) - parseFloat(de.slice(1).split(',')[0]))
     }
     couples.forEach(c => expect(largeur(c.d)).toBeLessThanOrEqual(NODE_W))
+  })
+})
+
+// La configuration de la capture : deux fratries issues de deux couples
+// distincts, et Carole (branche de droite) unie à Jocelyn (branche de gauche).
+// Sans minimisation, Carole et Jocelyn se retrouvent du mauvais côté et leurs
+// traits vers leurs parents respectifs se croisent.
+const deuxBranches = () => ({
+  people: [
+    personne('sylvain', 'Sylvain'), personne('gyslaine', 'Gyslaine'),
+    personne('cecile', 'Cécile'), personne('jeancharles', 'Jean-Charles'),
+    personne('floriane', 'Floriane', '1975-01-01'),
+    personne('jocelyn', 'Jocelyn', '1970-01-01'),
+    personne('carole', 'Carole', '1970-06-01'),
+    personne('guillaume', 'Guillaume'),
+    personne('dorian', 'Dorian', '1999-12-11'),
+    personne('damien', 'Damien', '1995-01-01'),
+    personne('marie', 'Marie', '2026-01-01')
+  ],
+  places: [],
+  events: [
+    { id: 'a1', type: 'naissance', date: '1975-01-01', place: null, parts: [['floriane', 'enfant'], ['sylvain', 'père'], ['gyslaine', 'mère']], title: 'a1' },
+    { id: 'a2', type: 'naissance', date: '1970-01-01', place: null, parts: [['jocelyn', 'enfant'], ['sylvain', 'père'], ['gyslaine', 'mère']], title: 'a2' },
+    { id: 'b1', type: 'naissance', date: '1970-06-01', place: null, parts: [['carole', 'enfant'], ['jeancharles', 'père'], ['cecile', 'mère']], title: 'b1' },
+    { id: 'c1', type: 'naissance', date: '1999-12-11', place: null, parts: [['dorian', 'enfant'], ['jocelyn', 'père'], ['carole', 'mère']], title: 'c1' },
+    { id: 'c2', type: 'naissance', date: '1995-01-01', place: null, parts: [['damien', 'enfant'], ['jocelyn', 'père'], ['carole', 'mère']], title: 'c2' },
+    { id: 'c3', type: 'naissance', date: '2026-01-01', place: null, parts: [['marie', 'enfant'], ['guillaume', 'père'], ['carole', 'mère']], title: 'c3' }
+  ]
+})
+
+describe('minimisation des croisements', () => {
+  it('ne laisse aucun croisement sur la configuration à deux branches', () => {
+    const s = deuxBranches()
+    const { croisements } = layoutTree(s.people, helpers(s))
+    expect(croisements).toBe(0)
+  })
+
+  it('place chaque enfant du côté de ses propres parents', () => {
+    const s = deuxBranches()
+    const { pos } = layoutTree(s.people, helpers(s))
+    // Jocelyn vient de la branche de gauche, Carole de celle de droite :
+    // leur ordre doit refléter celui de leurs parents.
+    const gaucheDeSesParents = Math.min(pos.sylvain.x, pos.gyslaine.x) < Math.min(pos.cecile.x, pos.jeancharles.x)
+    expect(gaucheDeSesParents).toBe(true)
+    expect(pos.jocelyn.x).toBeLessThan(pos.carole.x)
+    expect(pos.floriane.x).toBeLessThan(pos.jocelyn.x)
+  })
+
+  it('garde Carole entre ses deux partenaires', () => {
+    const s = deuxBranches()
+    const { pos } = layoutTree(s.people, helpers(s))
+    const xs = [pos.jocelyn.x, pos.carole.x, pos.guillaume.x]
+    expect(Math.min(...xs)).not.toBe(pos.carole.x)
+    expect(Math.max(...xs)).not.toBe(pos.carole.x)
+  })
+
+  it('fait mieux que l’ordre de départ', () => {
+    const s = deuxBranches()
+    // Ordre initial délibérément croisé, tel qu'il sortait avant la minimisation
+    const initial = {
+      0: [['sylvain', 'gyslaine'], ['cecile', 'jeancharles']],
+      1: [['floriane'], ['guillaume', 'carole', 'jocelyn']],
+      2: [['marie'], ['dorian'], ['damien']]
+    }
+    const avant = compterCroisements(initial, [0, 1, 2], (id) => {
+      const e = s.events.find(x => x.parts.some(p => p[0] === id && p[1] === 'enfant'))
+      return e ? e.parts.filter(p => p[1] === 'père' || p[1] === 'mère').map(p => p[0]) : []
+    })
+    expect(avant).toBeGreaterThan(0)
+    expect(layoutTree(s.people, helpers(s)).croisements).toBeLessThan(avant)
   })
 })
 
