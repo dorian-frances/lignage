@@ -17,9 +17,8 @@ export function PersonView({ app }) {
   // `v` porte les dates déduites des événements ; `p` reste la fiche brute,
   // seule modifiable (nom, profession).
   const v = app.dated(p)
-  const par = app.parents(p.id), ch = app.children(p.id), sp = app.spouses(p.id), sib = app.siblings(p.id)
-  const filled = [v.birth, v.death, p.job, v.bp, par.length, sp.length, evs.length > 3].filter(Boolean).length
-  const pct = Math.round((filled / 7) * 100)
+  const par = app.parents(p.id), ch = app.children(p.id), sib = app.siblings(p.id)
+  const { pct, manquants } = app.completude(p)
 
   // `field` : propriété modifiable au clic, ou null quand la valeur est dérivée
   // des événements (naissance, décès, parenté…) et donc en lecture seule.
@@ -37,7 +36,6 @@ export function PersonView({ app }) {
     mkField('job', 'profession', p.job, 'job', 'modifier'),
     mkField('parentsF', 'parents', app.names(par), null),
     mkField('sibF', 'fratrie', app.names(sib), null),
-    mkField('spF', 'conjoint·e', app.names(sp), null),
     mkField('chF', 'enfants', app.names(ch), null),
     mkField('lieuxF', 'lieux traversés', [...new Set(evs.map(e => e.place).filter(Boolean))].map(i => (app.L(i) || {}).name).join(', '), null)
   ]
@@ -57,9 +55,9 @@ export function PersonView({ app }) {
     />
   )
 
+  // Seule la parenté figure ici : elle est immuable, là où une union se défait.
   const rel = []
   par.forEach(i => rel.push([i, 'parent']))
-  sp.forEach(i => rel.push([i, 'conjoint']))
   ch.forEach(i => rel.push([i, 'enfant']))
   sib.forEach(i => rel.push([i, 'fratrie']))
   const W = 430, H = 290, cx = W / 2, cy = H / 2
@@ -93,7 +91,10 @@ export function PersonView({ app }) {
         <div style="text-align:right">
           <SectionLabel style="letter-spacing:.1em">DOSSIER</SectionLabel>
           <div style="font-size:20px;color:var(--main);margin-top:2px">{pct}%</div>
-          <div style="display:flex;justify-content:flex-end;margin-top:6px"><ProgressBar pct={pct} /></div>
+          <div style="display:flex;justify-content:flex-end;margin-top:6px" title={manquants.length ? 'manque : ' + manquants.join(', ') : 'dossier complet'}><ProgressBar pct={pct} /></div>
+          {manquants.length ? (
+            <div style="font-size:10px;color:var(--sub);max-width:200px;margin:6px 0 0 auto;text-wrap:pretty">manque : {manquants.join(', ')}</div>
+          ) : null}
           {!confirming ? (
             <Act onClick={() => app.setState({ confirmDel: p.id })} style="display:inline-block;margin-top:12px;cursor:pointer">supprimer la fiche</Act>
           ) : (

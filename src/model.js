@@ -87,6 +87,34 @@ export function datedPerson(person, vitals) {
   }
 }
 
+// Complétude d'un dossier : la part des informations attendues effectivement
+// renseignées. Les critères s'appliquent à la fiche *datée* — la naissance vit
+// dans l'événement, pas dans `p.birth`.
+//
+// Le mariage n'en fait volontairement pas partie : un couple peut divorcer, si
+// bien qu'un conjoint « actuel » n'est pas une information qu'un dossier
+// puisse détenir. Le mariage reste un événement de la chronologie, et continue
+// de rapprocher deux personnes dans l'arbre (cf. `partnersOf`).
+export const CRITERES_DOSSIER = [
+  { cle: 'naissance', label: 'date de naissance', tenu: (v) => !!v.birth },
+  { cle: 'lieu', label: 'lieu de naissance', tenu: (v) => !!v.bp },
+  { cle: 'décès', label: 'décès', tenu: (v) => !!v.death },
+  { cle: 'profession', label: 'profession', tenu: (v) => !!v.job },
+  { cle: 'parents', label: 'parents', tenu: (v, ctx) => ctx.parents.length > 0 },
+  { cle: 'événements', label: 'plus de trois événements', tenu: (v, ctx) => ctx.events.length > 3 }
+]
+
+// Renvoie le pourcentage et la liste de ce qui manque — l'un ne va pas sans
+// l'autre : un chiffre seul n'apprend rien à qui cherche quoi compléter.
+export function completude(state, person, vitals) {
+  if (!person) return { pct: 0, manquants: CRITERES_DOSSIER.map(c => c.label) }
+  const v = datedPerson(person, vitals)
+  const ctx = { parents: parentsOf(state, person.id), events: eventsOf(state, person.id) }
+  const manquants = CRITERES_DOSSIER.filter(c => !c.tenu(v, ctx))
+  const pct = Math.round(((CRITERES_DOSSIER.length - manquants.length) / CRITERES_DOSSIER.length) * 100)
+  return { pct, manquants: manquants.map(c => c.label) }
+}
+
 // Insertion ou mise à jour en place : un événement modifié ne doit jamais
 // produire de doublon.
 export function upsertEvent(events, ev) {

@@ -142,8 +142,8 @@ export class App extends Component {
   roleIn(e, id) { const f = e.parts.find(x => x[0] === id); return f ? f[1] : '' }
   parents(id) { return M.parentsOf(this.state, id) }
   children(id) { return M.childrenOf(this.state, id) }
-  spouses(id) { return M.spousesOf(this.state, id) }
   partners(id) { return M.partnersOf(this.state, id) }
+  completude(p) { return M.completude(this.state, p, this.vitals()) }
   siblings(id) { return M.siblingsOf(this.state, id) }
   names(ids) { return ids.length ? ids.map(i => (this.P(i) || {}).name).join(', ') : '—' }
 

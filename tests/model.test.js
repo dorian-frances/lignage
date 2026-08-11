@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import {
   parentsOf, childrenOf, spousesOf, partnersOf, siblingsOf, eventsOf,
-  vitalsIndex, datedPerson, upsertEvent, detachPerson
+  vitalsIndex, datedPerson, upsertEvent, detachPerson, completude, CRITERES_DOSSIER
 } from '../src/model.js'
 
 const personne = (id, name, extra = {}) => ({ id, name, sex: null, birth: null, bp: null, death: null, dp: null, job: null, ...extra })
@@ -125,6 +125,50 @@ describe('suppression d’une personne', () => {
     const s = etat()
     s.events = [{ id: 'seul', type: 'décès', date: '2000-01-01', place: null, parts: [['moi', 'défunt']], title: 'd' }]
     expect(detachPerson(s, 'moi').events).toEqual([])
+  })
+})
+
+describe('complétude du dossier', () => {
+  // Le dossier de « moi » : naissance datée et située, parents connus, mais ni
+  // décès, ni profession, et un seul événement.
+  const dossier = (id = 'moi', s = etat()) =>
+    completude(s, s.people.find(p => p.id === id), vitalsIndex(s.events))
+
+  it('nomme ce qui manque, pas seulement un chiffre', () => {
+    expect(dossier().manquants).toEqual(['décès', 'profession', 'plus de trois événements'])
+  })
+
+  it('compte les critères tenus, en s’appuyant sur les dates déduites', () => {
+    // naissance, lieu et parents sur six critères
+    expect(dossier().pct).toBe(50)
+  })
+
+  it('ne compte jamais le mariage : un couple peut divorcer', () => {
+    const s = etat()
+    s.events.push({ id: 'm1', type: 'mariage', date: '1990-06-01', place: 'lyon', parts: [['pere', 'époux'], ['mere', 'épouse']], title: 'mariage' })
+    const avant = completude(etat(), etat().people.find(p => p.id === 'pere'), vitalsIndex(etat().events))
+    const apres = dossier('pere', s)
+    // le mariage n'ajoute qu'un événement à la chronologie — jamais un critère
+    expect(apres.manquants).toEqual(avant.manquants)
+    expect(CRITERES_DOSSIER.map(c => c.cle)).not.toContain('mariage')
+  })
+
+  it('atteint 100 % quand tout est renseigné', () => {
+    const s = etat()
+    s.people = s.people.map(p => p.id === 'moi' ? { ...p, job: 'libraire' } : p)
+    s.events.push(
+      { id: 'd1', type: 'décès', date: '2080-01-01', place: 'lyon', parts: [['moi', 'défunt']], title: 'décès' },
+      { id: 'm1', type: 'mariage', date: '2020-01-01', place: 'lyon', parts: [['moi', 'époux'], ['soeur', 'épouse']], title: 'm' },
+      { id: 'x1', type: 'mariage', date: '2021-01-01', place: 'lyon', parts: [['moi', 'témoin']], title: 'x' }
+    )
+    const d = dossier('moi', s)
+    expect(d.manquants).toEqual([])
+    expect(d.pct).toBe(100)
+  })
+
+  it('renvoie zéro pour une fiche vide de tout', () => {
+    const s = { people: [personne('seul', 'Seul')], places: [], events: [] }
+    expect(dossier('seul', s).pct).toBe(0)
   })
 })
 
