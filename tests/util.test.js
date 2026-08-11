@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { maskDate, eventLinks, missingRolesHint, linkingRoles, defaultRole, life, age, fmt, hl } from '../src/util.js'
+import { maskDate, eventLinks, missingRolesHint, linkingRoles, defaultRole, life, age, fmt, hl, wrapLabel } from '../src/util.js'
 
 describe('maskDate — les tirets se placent seuls', () => {
   it('insère les tirets au fil de la frappe', () => {
@@ -150,5 +150,35 @@ describe('âge — l’anniversaire de l’année en cours', () => {
   it('formate une date absente sans planter', () => {
     expect(fmt(null)).toBe('—')
     expect(fmt('1992-04-17')).toBe('1992.04.17')
+  })
+})
+
+describe('wrapLabel — un nom passe à la ligne, jamais à la trappe', () => {
+  it('laisse un nom court sur une seule ligne', () => {
+    expect(wrapLabel('Paul Vasseur', 16)).toEqual(['Paul Vasseur'])
+  })
+
+  it('replie un nom long aux espaces', () => {
+    expect(wrapLabel('Marie-Antoinette Delcourt', 16)).toEqual(['Marie-Antoinette', 'Delcourt'])
+  })
+
+  it('n’ampute jamais un mot plus long que la limite', () => {
+    const l = wrapLabel('Bartholomeusz Vandenberghe', 10)
+    expect(l).toEqual(['Bartholomeusz', 'Vandenberghe'])
+    expect(l.join(' ')).toBe('Bartholomeusz Vandenberghe')
+  })
+
+  it('remplit chaque ligne avant d’en ouvrir une autre', () => {
+    expect(wrapLabel('Jean Luc De La Tour', 12)).toEqual(['Jean Luc De', 'La Tour'])
+  })
+
+  it('conserve tous les mots, quel que soit le découpage', () => {
+    const nom = 'Anne Marie Josephe Chauvin Roussel'
+    expect(wrapLabel(nom, 14).join(' ')).toBe(nom)
+  })
+
+  it('ne rend aucune ligne pour un nom vide', () => {
+    expect(wrapLabel('', 16)).toEqual([])
+    expect(wrapLabel(null, 16)).toEqual([])
   })
 })

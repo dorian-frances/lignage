@@ -19,6 +19,10 @@ a:hover{color:var(--text)}
 [data-hov]:hover [data-act]{opacity:1!important}
 [data-row]:hover{background:var(--subalt)}
 [data-dim="1"]{opacity:.15}
+/* Carte du graphe des liens : `[data-row]` repose sur `background`, sans effet
+   sur un groupe SVG — c'est le rectangle qu'il faut peindre. */
+[data-noeud]{cursor:pointer}
+[data-noeud]:hover rect{fill:var(--subalt);stroke:var(--main)}
 [data-on="1"]{color:var(--main)!important}
 [data-sel="1"]{background:var(--subalt)!important;color:var(--text)!important}
 [data-active="1"]{background:var(--subalt)!important}

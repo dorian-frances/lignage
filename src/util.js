@@ -66,6 +66,22 @@ export const age = (p, now = new Date()) => {
   return (comparable ? '' : '≈ ') + n + ' ans' + (p.death ? ' (au décès)' : '')
 }
 
+// Découpe un nom en lignes d'au plus `max` caractères, aux espaces. Un nom
+// n'est jamais tronqué : un mot plus long que `max` occupe sa ligne entière et
+// déborde plutôt que de perdre des lettres — mieux vaut une carte un peu large
+// qu'un patronyme amputé. Sert à dimensionner les cartes du graphe des liens.
+export const wrapLabel = (text, max = 16) => {
+  const mots = (text || '').trim().split(/\s+/).filter(Boolean)
+  if (!mots.length) return []
+  const lignes = [mots[0]]
+  for (const mot of mots.slice(1)) {
+    const i = lignes.length - 1
+    if (lignes[i].length + 1 + mot.length <= max) lignes[i] += ' ' + mot
+    else lignes.push(mot)
+  }
+  return lignes
+}
+
 // Découpe `text` autour de la première occurrence de `q` (pour surbrillance).
 export const hl = (text, q) => {
   if (!q) return { a: text, b: '', c: '' }
