@@ -10,6 +10,7 @@ import { EventView } from './components/event.jsx'
 import { PlaceView } from './components/place.jsx'
 import { TreeView } from './components/treeview.jsx'
 import { CoherenceView } from './components/coherence.jsx'
+import { FriseView } from './components/frise.jsx'
 import { TreePicker } from './components/trees.jsx'
 import { Palette } from './components/palette.jsx'
 import { EventPanel } from './components/panel.jsx'
@@ -25,7 +26,8 @@ export class App extends Component {
       theme: localStorage.getItem('lignage-theme') || 'dark',
       trees: [], tree: null, membres: [], membresArbre: [], partageOpen: false, partageErreur: null,
       view: 'dossier', sel: { kind: 'person', id: null },
-      query: '', paletteOpen: false, pq: '', pIdx: 0,
+      query: '', tri: localStorage.getItem('lignage-tri') || 'naissance',
+      paletteOpen: false, pq: '', pIdx: 0,
       panelOpen: false, draft: null, hover: null,
       editing: null, editVal: '', confirmDel: null,
       roleOpen: null, roleQ: '',
@@ -191,6 +193,9 @@ export class App extends Component {
   }
   anomaliesDe(id) { return this.anomalies().filter(a => a.personId === id || a.eventId === id) }
 
+  trierPersonnes(people) { return M.trierPersonnes(people, this.state.tri, this.vitals()) }
+  setTri(tri) { localStorage.setItem('lignage-tri', tri); this.setState({ tri }) }
+
   evOf(id) { return M.eventsOf(this.state, id) }
   roleIn(e, id) { const f = e.parts.find(x => x[0] === id); return f ? f[1] : '' }
   parents(id) { return M.parentsOf(this.state, id) }
@@ -219,6 +224,7 @@ export class App extends Component {
       { kind: 'commande', label: 'basculer le thème', act: () => { this.toggleTheme(); this.setState({ paletteOpen: false }) } },
       { kind: 'commande', label: "ouvrir l'arbre", act: () => this.setState({ view: 'tree', paletteOpen: false }) },
       { kind: 'commande', label: 'contrôler la cohérence', act: () => this.setState({ view: 'coherence', paletteOpen: false }) },
+      { kind: 'commande', label: 'ouvrir la frise', act: () => this.setState({ view: 'frise', paletteOpen: false }) },
       ...(this.peutEditer() ? [{ kind: 'commande', label: 'nouvel événement', act: () => this.openDraft() }] : []),
       ...(this.peutPartager() && db.mode === 'supabase'
         ? [{ kind: 'commande', label: 'partager cet arbre', act: () => { this.setState({ partageOpen: true, paletteOpen: false }); this.chargerMembres() } }]
@@ -371,6 +377,7 @@ export class App extends Component {
     if (!S.tree) return <TreePicker app={this} />
 
     const view = S.view === 'coherence' ? <CoherenceView app={this} />
+      : S.view === 'frise' ? <FriseView app={this} />
       : S.view === 'tree' ? <TreeView app={this} />
       : S.sel.kind === 'event' ? <EventView app={this} />
       : S.sel.kind === 'place' ? <PlaceView app={this} />

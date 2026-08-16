@@ -114,6 +114,13 @@ Les tests couvrent le cœur du modèle — celui d'où viennent les régressions
 - `src/db.js` — la couche de persistance (Supabase ou localStorage), seule à connaître le backend ;
 - `src/tree.js` — le calcul de l'arbre (générations, positions, tracés).
 
+## Vues
+
+- **dossiers** — la fiche d'une personne, d'un événement ou d'un lieu ;
+- **arbre** — les générations, dérivées des naissances et des mariages ;
+- **frise** — une vie, une barre : qui vivait en même temps se lit d'un coup d'œil, les événements se posent en repères sur chaque vie ;
+- **cohérence** — les contradictions décelables entre dates et liens.
+
 ## Raccourcis
 
 - `⌘ K` / `Ctrl K` — palette : recherche (personnes, événements, lieux), commandes, création de personne à la volée ;

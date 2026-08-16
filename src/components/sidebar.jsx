@@ -1,4 +1,5 @@
 import { fmt, life, eventLinks } from '../util.js'
+import { TRIS } from '../model.js'
 import { Avatar, Act, SectionHeader } from '../ui/atoms.jsx'
 import { InlineConfirm, DashedAction } from '../ui/molecules.jsx'
 
@@ -7,7 +8,7 @@ export function Sidebar({ app }) {
   const q = S.query.toLowerCase()
   const mk = (t) => !q || (t || '').toLowerCase().includes(q)
 
-  const people = S.people.filter(p => mk(p.name))
+  const people = app.trierPersonnes(S.people.filter(p => mk(p.name)))
   const events = S.events.slice().sort((a, b) => a.date < b.date ? -1 : 1).filter(e => mk(e.title) || mk(e.type))
   const places = S.places.filter(p => mk(p.name))
   const editable = app.peutEditer()
@@ -26,7 +27,21 @@ export function Sidebar({ app }) {
           </DashedAction>
         )}
 
-        <SectionHeader label="PERSONNES" right={S.people.length} style="padding:14px 14px 6px" />
+        <div style="padding:14px 14px 6px">
+          <SectionHeader label="PERSONNES" right={S.people.length} />
+          {/* Trois mots en petit plutôt qu'un menu déroulant : le choix courant
+              se lit sans clic, et changer d'ordre ne demande qu'un geste. */}
+          <div style="display:flex;gap:8px;margin-top:6px">
+            {TRIS.map(t => (
+              <span
+                key={t.cle}
+                data-on={S.tri === t.cle ? '1' : null}
+                onClick={() => app.setTri(t.cle)}
+                style="cursor:pointer;font-size:10px;color:var(--sub)"
+              >{t.label}</span>
+            ))}
+          </div>
+        </div>
         {people.map(p => (
           <div key={p.id} data-row data-sel={S.sel.kind === 'person' && S.sel.id === p.id ? '1' : null} onClick={() => app.select('person', p.id)} style="display:flex;align-items:center;gap:9px;padding:6px 14px;cursor:pointer">
             <Avatar name={p.name} />

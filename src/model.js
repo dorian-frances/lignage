@@ -115,6 +115,34 @@ export function completude(state, person, vitals) {
   return { pct, manquants: manquants.map(c => c.label) }
 }
 
+// ---- tri des personnes ----
+//
+// L'ordre par naissance s'appuie sur les dates *déduites* : trier sur le champ
+// stocké ne classerait rien, puisqu'il est vide pour toute fiche saisie dans
+// l'application. Une personne sans date connue passe en fin de liste, quel que
+// soit le sens — elle n'a pas de place légitime dans une chronologie.
+export const TRIS = [
+  { cle: 'naissance', label: 'naissance' },
+  { cle: 'recent', label: 'plus récents' },
+  { cle: 'alpha', label: 'a → z' }
+]
+
+export function trierPersonnes(people, tri, vitals) {
+  const naissance = (p) => (vitals[p.id] || {}).birth || p.birth || null
+  const parNom = (a, b) => (a.name || '').localeCompare(b.name || '', 'fr')
+
+  if (tri === 'alpha') return people.slice().sort(parNom)
+
+  const sens = tri === 'recent' ? -1 : 1
+  return people.slice().sort((a, b) => {
+    const na = naissance(a), nb = naissance(b)
+    if (!na && !nb) return parNom(a, b)
+    if (!na) return 1
+    if (!nb) return -1
+    return na === nb ? parNom(a, b) : (na < nb ? -sens : sens)
+  })
+}
+
 // ---- droits sur un arbre ----
 //
 // L'interface s'appuie dessus pour masquer ce qui est interdit, mais elle ne

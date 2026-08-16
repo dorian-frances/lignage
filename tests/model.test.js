@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest'
 import {
   parentsOf, childrenOf, spousesOf, partnersOf, siblingsOf, eventsOf,
   vitalsIndex, datedPerson, upsertEvent, detachPerson, completude, CRITERES_DOSSIER, anomalies,
-  roleSurArbre, peutEditer, peutPartager, PROPRIETAIRE, EDITEUR, LECTEUR
+  roleSurArbre, peutEditer, peutPartager, PROPRIETAIRE, EDITEUR, LECTEUR, trierPersonnes
 } from '../src/model.js'
 
 const personne = (id, name, extra = {}) => ({ id, name, sex: null, birth: null, bp: null, death: null, dp: null, job: null, ...extra })
@@ -376,5 +376,47 @@ describe('droits sur un arbre', () => {
   it('laisse tout faire en mode local, où il n’y a pas de comptes', () => {
     expect(roleSurArbre({ id: 'a1', name: 'local' }, [], null)).toBe(PROPRIETAIRE)
     expect(peutEditer(roleSurArbre({ id: 'a1' }, [], null))).toBe(true)
+  })
+})
+
+describe('tri des personnes', () => {
+  const s = () => {
+    const e = etat()
+    e.people.push(personne('flou', 'Anonyme'))   // aucune date connue
+    return e
+  }
+  const trier = (tri) => trierPersonnes(s().people, tri, vitalsIndex(s().events)).map(p => p.name)
+
+  it('classe par naissance, de la plus ancienne à la plus récente', () => {
+    // Dorian 1992, Léa 1995 ; Jean et Marie n'ont pas de naissance saisie
+    expect(trier('naissance').slice(0, 2)).toEqual(['Dorian', 'Léa'])
+  })
+
+  it('inverse l’ordre pour les plus récents', () => {
+    expect(trier('recent').slice(0, 2)).toEqual(['Léa', 'Dorian'])
+  })
+
+  it('relègue en fin de liste ceux dont la naissance est inconnue, dans les deux sens', () => {
+    expect(trier('naissance').slice(-3)).toEqual(['Anonyme', 'Jean', 'Marie'])
+    expect(trier('recent').slice(-3)).toEqual(['Anonyme', 'Jean', 'Marie'])
+  })
+
+  it('classe alphabétiquement en tenant compte des accents', () => {
+    expect(trier('alpha')).toEqual(['Anonyme', 'Dorian', 'Jean', 'Léa', 'Marie'])
+  })
+
+  it('départage deux naissances identiques par le nom', () => {
+    const e = { people: [personne('b', 'Bernard'), personne('a', 'Alice')], places: [], events: [
+      { id: 'n1', type: 'naissance', date: '1990-01-01', place: null, parts: [['b', 'enfant']], title: 'n' },
+      { id: 'n2', type: 'naissance', date: '1990-01-01', place: null, parts: [['a', 'enfant']], title: 'n' }
+    ] }
+    expect(trierPersonnes(e.people, 'naissance', vitalsIndex(e.events)).map(p => p.name)).toEqual(['Alice', 'Bernard'])
+  })
+
+  it('ne modifie pas le tableau reçu', () => {
+    const avant = s().people.map(p => p.id)
+    const p = s().people
+    trierPersonnes(p, 'alpha', {})
+    expect(p.map(x => x.id)).toEqual(avant)
   })
 })

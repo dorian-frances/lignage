@@ -18,6 +18,7 @@ export function Header({ app }) {
       <nav style="display:flex;align-items:center;gap:22px">
         <span data-on={S.view === 'dossier' ? '1' : null} onClick={() => app.setState({ view: 'dossier' })} style="cursor:pointer;color:var(--sub);font-size:12px">dossiers</span>
         <span data-on={S.view === 'tree' ? '1' : null} onClick={() => app.setState({ view: 'tree' })} style="cursor:pointer;color:var(--sub);font-size:12px">arbre</span>
+        <span data-on={S.view === 'frise' ? '1' : null} onClick={() => app.setState({ view: 'frise' })} style="cursor:pointer;color:var(--sub);font-size:12px">frise</span>
         <span data-on={S.view === 'coherence' ? '1' : null} onClick={() => app.setState({ view: 'coherence' })} style="cursor:pointer;color:var(--sub);font-size:12px;display:flex;align-items:baseline;gap:6px">
           <span>cohérence</span>
           {erreurs > 0 && <span style="font-size:10px;color:var(--err)">{erreurs}</span>}
