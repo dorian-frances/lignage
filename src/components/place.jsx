@@ -1,5 +1,6 @@
 import { fmt } from '../util.js'
 import { SectionLabel } from '../ui/atoms.jsx'
+import { VoisinageBloc } from './voisinage.jsx'
 
 export function PlaceView({ app }) {
   const S = app.state
@@ -19,6 +20,10 @@ export function PlaceView({ app }) {
           <span style="font-size:10px;color:var(--sub)">{e.type}</span>
         </div>
       ))}
+
+      <div style="margin-top:30px;max-width:520px">
+        <VoisinageBloc app={app} depart={{ kind: 'place', id: l.id }} />
+      </div>
     </div>
   )
 }

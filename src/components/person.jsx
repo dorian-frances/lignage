@@ -1,6 +1,7 @@
 import { fmt, yr, life, age, ini, focusRef, wrapLabel } from '../util.js'
 import { Avatar, Act, Tag, SectionLabel, SectionHeader, ProgressBar, Kbd } from '../ui/atoms.jsx'
 import { InlineConfirm, DashedAction } from '../ui/molecules.jsx'
+import { VoisinageBloc } from './voisinage.jsx'
 
 export function PersonView({ app }) {
   const S = app.state
@@ -55,39 +56,6 @@ export function PersonView({ app }) {
       style={style}
     />
   )
-
-  // Seule la parenté figure ici : elle est immuable, là où une union se défait.
-  const rel = []
-  par.forEach(i => rel.push([i, 'parent']))
-  ch.forEach(i => rel.push([i, 'enfant']))
-  sib.forEach(i => rel.push([i, 'fratrie']))
-  // Le graphe est tracé dans son propre repère, mis à l'échelle par le
-  // `viewBox` : c'est ce qui le garde centré quelle que soit la largeur réelle
-  // de la colonne — positionner des blocs HTML en pixels depuis un centre
-  // supposé les décalait dès que la colonne s'élargissait.
-  const cx = 215, cy = 145
-  const CAR = 16               // caractères par ligne avant repli
-  const LARG_CAR = 6.7         // avance d'un caractère en 11px monospace
-  const H_LIGNE = 13
-  const nodes = rel.slice(0, 8).map((r, i, arr) => {
-    const a = (-Math.PI / 2) + (i * 2 * Math.PI / Math.max(arr.length, 1))
-    const lignes = wrapLabel((app.P(r[0]) || {}).name, CAR)
-    const larg = Math.max(...lignes.map(l => l.length), r[1].length) * LARG_CAR + 16
-    return {
-      x: Math.round(cx + Math.cos(a) * 142), y: Math.round(cy + Math.sin(a) * 98),
-      lignes, larg, haut: lignes.length * H_LIGNE + 20,
-      rel: r[1], id: r[0]
-    }
-  })
-  // Le cadre épouse le dessin plutôt que l'inverse : un patronyme qu'on refuse
-  // de couper élargit sa carte, et c'est le graphe entier qui se réduit — rien
-  // ne peut sortir du rectangle, et `xMidYMid` l'y centre.
-  const bornes = nodes
-    .map(n => [n.x - n.larg / 2, n.y - n.haut / 2, n.x + n.larg / 2, n.y + n.haut / 2])
-    .concat([[cx - 27, cy - 27, cx + 27, cy + 27]])
-  const x0 = Math.min(...bornes.map(b => b[0])) - 4
-  const y0 = Math.min(...bornes.map(b => b[1])) - 4
-  const vb = [x0, y0, Math.max(...bornes.map(b => b[2])) + 4 - x0, Math.max(...bornes.map(b => b[3])) + 4 - y0]
 
   const confirming = S.confirmDel === p.id
   const tags = [p.job, v.death ? 'décédé·e' : 'vivant·e', (app.L(v.bp) || {}).name, evs.length + ' événements'].filter(Boolean)
@@ -154,23 +122,7 @@ export function PersonView({ app }) {
           ))}
 
           <div style="margin-top:30px">
-            <SectionHeader label="LIENS DIRECTS" right={(nodes.length + 1) + ' entités'} style="margin-bottom:10px" />
-            <div style="border:1px solid var(--line);background:var(--subalt);height:290px">
-              <svg viewBox={vb.join(' ')} preserveAspectRatio="xMidYMid meet" width="100%" height="100%">
-                {nodes.map(n => <line key={n.id} x1={cx} y1={cy} x2={n.x} y2={n.y} stroke="var(--line)" stroke-width="1" />)}
-                <rect x={cx - 27} y={cy - 27} width="54" height="54" fill="var(--main)" />
-                <text x={cx} y={cy} text-anchor="middle" dominant-baseline="central" font-size="13" fill="var(--bg)">{ini(p.name)}</text>
-                {nodes.map(n => (
-                  <g key={n.id + n.rel} data-noeud onClick={() => app.select('person', n.id)}>
-                    <rect x={n.x - n.larg / 2} y={n.y - n.haut / 2} width={n.larg} height={n.haut} fill="var(--bg)" stroke="var(--line)" />
-                    {n.lignes.map((l, j) => (
-                      <text key={j} x={n.x} y={n.y - n.haut / 2 + 15 + j * 13} text-anchor="middle" font-size="11" fill="var(--text)">{l}</text>
-                    ))}
-                    <text x={n.x} y={n.y + n.haut / 2 - 6} text-anchor="middle" font-size="9" letter-spacing=".06em" fill="var(--sub)">{n.rel}</text>
-                  </g>
-                ))}
-              </svg>
-            </div>
+            <VoisinageBloc app={app} depart={{ kind: 'person', id: p.id }} />
           </div>
         </section>
 

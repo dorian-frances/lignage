@@ -1,6 +1,7 @@
 import { fmt, eventLinks, missingRolesHint } from '../util.js'
 import { Avatar, Act, SectionLabel } from '../ui/atoms.jsx'
 import { InlineConfirm } from '../ui/molecules.jsx'
+import { VoisinageBloc } from './voisinage.jsx'
 
 export function EventView({ app }) {
   const S = app.state
@@ -48,6 +49,10 @@ export function EventView({ app }) {
       <SectionLabel style="display:block;margin-top:26px;margin-bottom:8px">NOTE</SectionLabel>
       <p style="margin:0;color:var(--text);font-size:13px;max-width:62ch;text-wrap:pretty">{e.note || "Aucune note pour l'instant."}</p>
       <div style="margin-top:24px;font-size:11px;color:var(--sub)">source · {e.source || '—'}</div>
+
+      <div style="margin-top:30px;max-width:520px">
+        <VoisinageBloc app={app} depart={{ kind: 'event', id: e.id }} />
+      </div>
     </div>
   )
 }
