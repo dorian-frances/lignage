@@ -112,12 +112,15 @@ Les tests couvrent le cœur du modèle — celui d'où viennent les régressions
 - `src/model.js` — le cœur du modèle, sans dépendance à Preact : relations, dates déduites, enregistrement d'un événement. C'est ce que couvrent les tests ;
 - `src/util.js` — helpers purs (formatage, initiales, surbrillance, masque de date, rôles par défaut) ;
 - `src/db.js` — la couche de persistance (Supabase ou localStorage), seule à connaître le backend ;
-- `src/tree.js` — le calcul de l'arbre (générations, positions, tracés).
+- `src/tree.js` — le calcul de l'arbre hiérarchique (générations, positions, tracés) ;
+- `src/champlibre.js` — la disposition par forces et les points d'articulation ;
+- `src/voisinage.js` — le graphe de parenté autour d'une entité ;
+- `src/frise.js` — la disposition de la frise chronologique.
 
 ## Vues
 
 - **dossiers** — la fiche d'une personne, d'un événement ou d'un lieu ;
-- **arbre** — les générations, dérivées des naissances et des mariages ;
+- **arbre** — deux lectures des mêmes liens : *hiérarchie*, les générations dérivées des naissances et des mariages ; *champ libre*, où aucune rangée n'est imposée — les branches se séparent d'elles-mêmes et les personnes par qui l'arbre tient sont cerclées ;
 - **frise** — une vie, une barre : qui vivait en même temps se lit d'un coup d'œil, les événements se posent en repères sur chaque vie ;
 - **cohérence** — les contradictions décelables entre dates et liens.
 

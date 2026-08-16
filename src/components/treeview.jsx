@@ -1,8 +1,43 @@
 import { life } from '../util.js'
 import { layoutTree, treePaths, NODE_W } from '../tree.js'
+import { ChampLibreView } from './champlibre.jsx'
+
+// Deux lectures des mêmes données : la hiérarchie répond à « qui descend de
+// qui », le champ libre à « comment la famille tient-elle ensemble ». D'où un
+// mode plutôt qu'une vue de plus.
+function Entete({ app, legende }) {
+  const mode = app.state.modeArbre
+  return (
+    <div style="display:flex;align-items:baseline;gap:14px;margin-bottom:6px;flex-wrap:wrap">
+      <h1 style="margin:0;font-size:24px;font-weight:500;letter-spacing:-.02em">arbre</h1>
+      <span style="display:flex;gap:10px">
+        {[['hierarchie', 'hiérarchie'], ['libre', 'champ libre']].map(([cle, label]) => (
+          <span
+            key={cle}
+            data-on={mode === cle ? '1' : null}
+            onClick={() => app.setModeArbre(cle)}
+            style="cursor:pointer;font-size:11px;color:var(--sub)"
+          >{label}</span>
+        ))}
+      </span>
+      <span style="font-size:11px;color:var(--sub)">{legende}</span>
+    </div>
+  )
+}
 
 export function TreeView({ app }) {
   const S = app.state
+
+  if (S.modeArbre === 'libre') {
+    return (
+      <div style="padding:26px 32px 40px;height:calc(100% - 66px);display:flex;flex-direction:column">
+        <Entete app={app} legende="aucune rangée imposée — les liens seuls décident" />
+        <div style="flex:1;margin-top:20px;min-height:0">
+          <ChampLibreView app={app} />
+        </div>
+      </div>
+    )
+  }
   // Les dates viennent des événements : sans cela le départage chronologique
   // de la mise en page serait inerte pour toute fiche saisie dans l'app.
   const { pos, generations, width, height } = layoutTree(S.people.map(p => app.dated(p)), {
@@ -27,10 +62,7 @@ export function TreeView({ app }) {
 
   return (
     <div style="padding:26px 32px 60px">
-      <div style="display:flex;align-items:baseline;gap:14px;margin-bottom:6px">
-        <h1 style="margin:0;font-size:24px;font-weight:500;letter-spacing:-.02em">arbre</h1>
-        <span style="font-size:11px;color:var(--sub)">{generations} génération{generations > 1 ? 's' : ''} · dérivé des événements de type naissance et mariage</span>
-      </div>
+      <Entete app={app} legende={`${generations} génération${generations > 1 ? 's' : ''} · dérivé des événements de type naissance et mariage`} />
       <div style={`position:relative;width:${width}px;height:${height}px;margin-top:26px`}>
         <svg width={width} height={height} style="position:absolute;inset:0;overflow:visible">
           {paths.map((p, i) => <path key={i} d={p.d} fill="none" stroke="var(--line)" stroke-width="1" data-dim={p.dim} />)}

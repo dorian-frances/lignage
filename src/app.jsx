@@ -28,6 +28,7 @@ export class App extends Component {
       view: 'dossier', sel: { kind: 'person', id: null },
       query: '', tri: localStorage.getItem('lignage-tri') || 'naissance',
       profondeur: +(localStorage.getItem('lignage-profondeur') || 1),
+      modeArbre: localStorage.getItem('lignage-mode-arbre') || 'hierarchie',
       paletteOpen: false, pq: '', pIdx: 0,
       panelOpen: false, draft: null, hover: null,
       editing: null, editVal: '', confirmDel: null,
@@ -197,6 +198,7 @@ export class App extends Component {
   trierPersonnes(people) { return M.trierPersonnes(people, this.state.tri, this.vitals()) }
   setTri(tri) { localStorage.setItem('lignage-tri', tri); this.setState({ tri }) }
   setProfondeur(d) { localStorage.setItem('lignage-profondeur', d); this.setState({ profondeur: d }) }
+  setModeArbre(m) { localStorage.setItem('lignage-mode-arbre', m); this.setState({ modeArbre: m, hover: null }) }
 
   evOf(id) { return M.eventsOf(this.state, id) }
   roleIn(e, id) { const f = e.parts.find(x => x[0] === id); return f ? f[1] : '' }
