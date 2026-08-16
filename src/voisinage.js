@@ -1,108 +1,132 @@
-// Voisinage d'une entité : le graphe des liens à N pas, exploré en largeur.
+// Voisinage d'une entité : les personnes qui l'entourent, à N degrés.
 // Module pur — ni Preact ni DOM.
 //
-// Le graphe est celui du modèle lui-même : une personne tient à un événement,
-// un événement tient à un lieu. C'est ce qui rend le voisinage lisible depuis
-// n'importe quelle entité, et surtout ce qui montre *pourquoi* deux personnes
-// sont liées — l'événement figure entre elles, nommé.
+// Le graphe ne montre que des personnes et la nature de leur lien : parent,
+// enfant, fratrie, union. Les événements le rendaient touffu alors qu'on
+// cherche d'abord à lire une parenté — ils restent la source du calcul, jamais
+// du dessin.
 //
-// La profondeur se compte en sauts d'une personne à l'autre, non en arêtes :
-// un pas mène aux parents, deux à la fratrie et aux grands-parents. Compter les
-// arêtes mettrait la fratrie à quatre, et la rendrait inatteignable.
-//
-// Un lieu est une feuille : on l'affiche, on ne le traverse pas. C'est un
-// carrefour — Lyon touche presque tous les événements — et le franchir ferait
-// exploser le voisinage sans rien apprendre : deux personnes ne sont pas liées
-// par le fait d'avoir toutes deux vécu à Lyon.
+// La profondeur se compte donc en degrés de parenté : un pas mène aux parents,
+// aux enfants et à la fratrie ; deux, aux grands-parents, petits-enfants,
+// oncles et neveux.
+
+import { parentsOf, childrenOf, siblingsOf, partnersOf } from './model.js'
 
 export const PROFONDEURS = [1, 2, 3]
-// Un saut suffit à peupler le cadre : dans une famille, deux sauts atteignent
-// déjà presque tout le monde. La profondeur 2 reste offerte, pas imposée.
 export const PROFONDEUR_DEFAUT = 1
 
 // Au-delà, le dessin cesse d'être lisible : on s'arrête et on le dit.
-export const NOEUDS_MAX = 48
+export const NOEUDS_MAX = 40
 
-export const cle = (kind, id) => kind + ':' + id
-const separer = (k) => { const i = k.indexOf(':'); return { kind: k.slice(0, i), id: k.slice(i + 1) } }
-
-// Liste d'adjacence sur les trois entités, construite une fois par appel.
-function adjacence(state) {
-  const adj = {}
-  const relier = (a, b, label) => {
-    (adj[a] = adj[a] || []).push({ vers: b, label })
-    ;(adj[b] = adj[b] || []).push({ vers: a, label })
+// Liens d'une personne vers d'autres personnes, chacun nommé. Le premier trouvé
+// l'emporte : un lien de parenté prime sur une union avec la même personne.
+export function liensDe(state, id) {
+  const vus = new Set()
+  const out = []
+  const pousser = (vers, relation) => {
+    if (vers === id || vus.has(vers)) return
+    vus.add(vers)
+    out.push({ vers, relation })
   }
-  for (const e of state.events) {
-    const ke = cle('event', e.id)
-    for (const [personId, role] of e.parts) relier(cle('person', personId), ke, role)
-    if (e.place) relier(ke, cle('place', e.place), null)
-  }
-  return adj
+  parentsOf(state, id).forEach(x => pousser(x, 'parent'))
+  childrenOf(state, id).forEach(x => pousser(x, 'enfant'))
+  siblingsOf(state, id).forEach(x => pousser(x, 'fratrie'))
+  // « union » plutôt que « conjoint » : deux parents d'un même enfant comptent,
+  // mariés ou non, et une union peut s'être défaite.
+  partnersOf(state, id).forEach(x => pousser(x, 'union'))
+  return out
 }
 
-function nommer(state, kind, id) {
-  if (kind === 'person') return (state.people.find(p => p.id === id) || {}).name || id
-  if (kind === 'place') return (state.places.find(p => p.id === id) || {}).name || id
-  return (state.events.find(e => e.id === id) || {}).title || id
+// Depuis un événement ou un lieu, le premier pas donne les personnes
+// concernées ; ensuite le parcours suit la parenté comme partout ailleurs.
+function amorce(state, depart) {
+  if (depart.kind === 'person') return null
+  if (depart.kind === 'event') {
+    const e = state.events.find(x => x.id === depart.id)
+    return e ? e.parts.map(([id, role]) => ({ vers: id, relation: role })) : []
+  }
+  const out = []
+  const vus = new Set()
+  for (const e of state.events.filter(x => x.place === depart.id)) {
+    for (const [id] of e.parts) {
+      if (vus.has(id)) continue
+      vus.add(id)
+      out.push({ vers: id, relation: e.type })
+    }
+  }
+  return out
 }
 
-// Parcours en largeur depuis `depart`. Renvoie les nœuds avec leur distance et
-// les arêtes internes au voisinage retenu.
 export function voisinage(state, depart, profondeur = PROFONDEUR_DEFAUT) {
-  const racine = cle(depart.kind, depart.id)
-  const adj = adjacence(state)
-
-  // Deux arêtes par saut : personne → événement → personne.
-  const bruts = profondeur * 2
-  const distances = { [racine]: 0 }
-  let file = [racine]
+  const racine = depart.id
+  const noeuds = [{ cle: racine, kind: depart.kind, id: racine, name: nommer(state, depart), distance: 0, relation: null }]
+  const connus = new Set(depart.kind === 'person' ? [racine] : [])
+  const aretes = []
   let tronque = false
 
-  for (let d = 1; d <= bruts && file.length; d++) {
+  const relier = (a, b, relation) => {
+    if (!aretes.some(x => (x.a === a && x.b === b) || (x.a === b && x.b === a))) aretes.push({ a, b, relation })
+  }
+
+  const ajouter = (depuis, { vers, relation }, distance) => {
+    if (connus.has(vers)) {
+      // La personne est déjà placée, mais le lien existe : on garde l'arête,
+      // sans quoi le dessin tairait une parenté réelle.
+      relier(depuis, vers, relation)
+      return null
+    }
+    if (noeuds.length >= NOEUDS_MAX) { tronque = true; return null }
+    connus.add(vers)
+    const p = state.people.find(x => x.id === vers)
+    noeuds.push({ cle: vers, kind: 'person', id: vers, name: (p || {}).name || vers, distance, relation })
+    relier(depuis, vers, relation)
+    return vers
+  }
+
+  const premiers = amorce(state, depart)
+  // Depuis un événement ou un lieu, atteindre les personnes consomme un pas :
+  // la profondeur demandée s'applique ensuite, à partir d'elles.
+  const decalage = premiers ? 1 : 0
+  let file = premiers
+    ? premiers.map(l => ajouter(racine, l, 1)).filter(Boolean)
+    : [racine]
+
+  for (let d = decalage + 1; d <= profondeur + decalage && file.length; d++) {
     const suivante = []
-    for (const k of file) {
-      if (k.startsWith('place:') && k !== racine) continue
-      for (const { vers } of adj[k] || []) {
-        if (distances[vers] !== undefined) continue
-        if (Object.keys(distances).length >= NOEUDS_MAX) { tronque = true; continue }
-        distances[vers] = d
-        suivante.push(vers)
+    for (const id of file) {
+      for (const lien of liensDe(state, id)) {
+        const ajoute = ajouter(id, lien, d)
+        if (ajoute) suivante.push(ajoute)
       }
     }
     file = suivante
   }
 
-  const retenus = new Set(Object.keys(distances))
-  const noeuds = [...retenus].map(k => {
-    const { kind, id } = separer(k)
-    // `anneau` est la distance en sauts : les événements tombent sur les
-    // demis, ce qui les place naturellement *entre* deux cercles de personnes.
-    return { cle: k, kind, id, name: nommer(state, kind, id), distance: distances[k], anneau: distances[k] / 2 }
-  }).sort((a, b) => a.distance - b.distance || a.name.localeCompare(b.name, 'fr'))
-
-  // Une arête n'est gardée que si ses deux extrémités le sont ; on la note une
-  // seule fois, dans un ordre stable.
-  const vues = new Set()
-  const aretes = []
-  for (const k of retenus) {
-    for (const { vers, label } of adj[k] || []) {
-      if (!retenus.has(vers)) continue
-      const paire = k < vers ? k + '|' + vers : vers + '|' + k
-      if (vues.has(paire)) continue
-      vues.add(paire)
-      aretes.push({ a: paire.split('|')[0], b: paire.split('|')[1], label })
+  // Les personnes du dernier anneau ne sont jamais développées : sans cette
+  // passe, un lien entre deux d'entre elles — l'union des parents, par exemple —
+  // resterait invisible alors que les deux sont là.
+  const places = noeuds.filter(n => n.kind === 'person').map(n => n.id)
+  const affichees = new Set(places)
+  for (const id of places) {
+    for (const { vers, relation } of liensDe(state, id)) {
+      if (affichees.has(vers)) relier(id, vers, relation)
     }
   }
 
   return { racine, noeuds, aretes, tronque }
 }
 
+function nommer(state, { kind, id }) {
+  if (kind === 'person') return (state.people.find(p => p.id === id) || {}).name || id
+  if (kind === 'place') return (state.places.find(p => p.id === id) || {}).name || id
+  return (state.events.find(e => e.id === id) || {}).title || id
+}
+
 // Disposition en anneaux : la distance devient un rayon, ce qui rend la
 // profondeur lisible sans légende. À l'intérieur d'un anneau, chaque nœud est
 // tiré vers l'angle moyen de ses voisins déjà placés — le même barycentre que
 // dans l'arbre, et pour la même raison : éviter les croisements.
-export function disposerVoisinage({ racine, noeuds, aretes }, { pas = 108, largeurDe = () => 90, hauteurDe = () => 26 } = {}) {
+export function disposerVoisinage({ racine, noeuds, aretes }, { pas = 132, largeurDe = () => 90, hauteurDe = () => 30 } = {}) {
   const angles = { [racine]: 0 }
   const pos = { [racine]: { x: 0, y: 0, distance: 0 } }
   const voisinsDe = {}
@@ -120,7 +144,6 @@ export function disposerVoisinage({ racine, noeuds, aretes }, { pas = 108, large
   let dernierRayon = 30
   for (const d of Object.keys(parDistance).map(Number).sort((a, b) => a - b)) {
     const anneau = parDistance[d]
-    // Angle souhaité : moyenne de ceux des voisins de l'anneau précédent.
     const souhait = anneau.map(n => {
       const refs = (voisinsDe[n.cle] || []).map(v => angles[v]).filter(a => a !== undefined)
       return { n, a: refs.length ? moyenneAngulaire(refs) : null }
@@ -134,7 +157,7 @@ export function disposerVoisinage({ racine, noeuds, aretes }, { pas = 108, large
     // se chevauchent sur un cercle calculé pour six points.
     const besoin = ordre.reduce((t, n) => t + largeurDe(n) + 18, 0) / (2 * Math.PI)
     // Monotone : un anneau ne peut jamais passer devant le précédent.
-    const rayon = Math.max(pas * (d / 2), besoin, dernierRayon + hauteurDe() + 30)
+    const rayon = Math.max(pas * d, besoin, dernierRayon + hauteurDe() + 30)
     dernierRayon = rayon
 
     ordre.forEach((n, i) => {
