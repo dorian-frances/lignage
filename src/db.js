@@ -99,12 +99,19 @@ export async function listTrees() {
   }
   // La RLS fait remonter les arbres possédés *et* ceux auxquels on est invité ;
   // les adhésions permettent d'en déduire le rôle sans requête par arbre.
+  //
+  // Le front est déployé indépendamment de la base : `tree_members` peut ne pas
+  // encore exister quand cette version arrive en ligne. Son absence prive du
+  // partage, elle ne doit pas priver de ses propres arbres.
   const [arbres, adhesions] = await Promise.all([
     supabase.from('trees').select('*').order('created_at'),
     supabase.from('tree_members').select('tree_id,email,role')
   ])
   if (arbres.error) throw arbres.error
-  if (adhesions.error) throw adhesions.error
+  if (adhesions.error) {
+    console.warn('[lignage] partage indisponible — le schéma est-il à jour ?', adhesions.error)
+    return { trees: arbres.data, membres: [] }
+  }
   return { trees: arbres.data, membres: adhesions.data }
 }
 

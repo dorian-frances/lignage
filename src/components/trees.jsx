@@ -30,6 +30,15 @@ export function TreePicker({ app }) {
           chaque arbre généalogique est un espace indépendant — personnes, événements et lieux
         </div>
 
+        {/* Sans cela, un échec de chargement se confondrait avec un compte
+            vierge — et l'on croirait ses arbres perdus. */}
+        {S.loadError && (
+          <div style="margin-bottom:20px;padding:10px 12px;border-left:2px solid var(--err);font-size:11px;color:var(--sub);text-wrap:pretty">
+            <span style="color:var(--err)">vos arbres n'ont pas pu être chargés</span> — ils ne sont pas perdus.
+            <div style="margin-top:6px;font-family:inherit">{S.loadError}</div>
+          </div>
+        )}
+
         <SectionHeader label="ARBRES" right={S.trees.length} style="margin-bottom:6px" />
         {S.trees.map(t => (
           <div key={t.id} data-row onClick={() => app.openTree(t)} style="display:flex;align-items:center;gap:10px;padding:9px 10px;cursor:pointer;border-bottom:1px solid var(--line)">

@@ -63,7 +63,7 @@ export class App extends Component {
   async initTrees() {
     try {
       const { trees, membres } = await db.listTrees()
-      this.setState({ membres })
+      this.setState({ membres, loadError: null })
       const last = trees.find(t => t.id === db.getLastTree())
       if (last) this.openTree(last, trees)
       else this.setState({ trees, loading: false })
