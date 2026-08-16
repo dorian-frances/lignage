@@ -13,6 +13,7 @@ import { CoherenceView } from './components/coherence.jsx'
 import { TreePicker } from './components/trees.jsx'
 import { Palette } from './components/palette.jsx'
 import { EventPanel } from './components/panel.jsx'
+import { PartagePanel } from './components/partage.jsx'
 import { Login } from './components/login.jsx'
 import { Cursor } from './ui/atoms.jsx'
 
@@ -22,7 +23,7 @@ export class App extends Component {
     this.state = {
       loading: true, session: null,
       theme: localStorage.getItem('lignage-theme') || 'dark',
-      trees: [], tree: null,
+      trees: [], tree: null, membres: [], membresArbre: [], partageOpen: false, partageErreur: null,
       view: 'dossier', sel: { kind: 'person', id: null },
       query: '', paletteOpen: false, pq: '', pIdx: 0,
       panelOpen: false, draft: null, hover: null,
@@ -61,7 +62,8 @@ export class App extends Component {
 
   async initTrees() {
     try {
-      const trees = await db.listTrees()
+      const { trees, membres } = await db.listTrees()
+      this.setState({ membres })
       const last = trees.find(t => t.id === db.getLastTree())
       if (last) this.openTree(last, trees)
       else this.setState({ trees, loading: false })
@@ -96,6 +98,43 @@ export class App extends Component {
     this.openTree(tree, this.state.trees.concat([tree]))
   }
 
+  // ---- droits ----
+  // L'interface masque ce qui est interdit ; c'est la RLS qui l'empêche
+  // réellement (cf. supabase/schema.sql).
+  role(tree = this.state.tree) {
+    return M.roleSurArbre(tree, this.state.membres, this.state.session?.user)
+  }
+  peutEditer() { return M.peutEditer(this.role()) }
+  peutPartager() { return M.peutPartager(this.role()) }
+
+  async chargerMembres() {
+    if (!this.state.tree) return
+    try {
+      this.setState({ membresArbre: await db.listMembers(this.state.tree.id) })
+    } catch (err) {
+      this.setState({ partageErreur: String(err.message || err) })
+    }
+  }
+
+  async partager(email, role) {
+    try {
+      await db.shareTree(this.state.tree.id, email, role)
+      this.setState({ partageErreur: null })
+      await this.chargerMembres()
+    } catch (err) {
+      this.setState({ partageErreur: String(err.message || err) })
+    }
+  }
+
+  async retirerPartage(email) {
+    try {
+      await db.unshareTree(this.state.tree.id, email)
+      await this.chargerMembres()
+    } catch (err) {
+      this.setState({ partageErreur: String(err.message || err) })
+    }
+  }
+
   async deleteTree(id) {
     await db.deleteTree(id)
     if (db.getLastTree() === id) db.forgetLastTree()
@@ -112,7 +151,7 @@ export class App extends Component {
       return
     }
     if (e.key === 'Escape') {
-      this.setState({ paletteOpen: false, panelOpen: false, editing: null, confirmDel: null })
+      this.setState({ paletteOpen: false, panelOpen: false, partageOpen: false, editing: null, confirmDel: null })
       return
     }
     if (this.state.paletteOpen) {
@@ -180,7 +219,10 @@ export class App extends Component {
       { kind: 'commande', label: 'basculer le thème', act: () => { this.toggleTheme(); this.setState({ paletteOpen: false }) } },
       { kind: 'commande', label: "ouvrir l'arbre", act: () => this.setState({ view: 'tree', paletteOpen: false }) },
       { kind: 'commande', label: 'contrôler la cohérence', act: () => this.setState({ view: 'coherence', paletteOpen: false }) },
-      { kind: 'commande', label: 'nouvel événement', act: () => this.openDraft() },
+      ...(this.peutEditer() ? [{ kind: 'commande', label: 'nouvel événement', act: () => this.openDraft() }] : []),
+      ...(this.peutPartager() && db.mode === 'supabase'
+        ? [{ kind: 'commande', label: 'partager cet arbre', act: () => { this.setState({ partageOpen: true, paletteOpen: false }); this.chargerMembres() } }]
+        : []),
       { kind: 'commande', label: "changer d'arbre", act: () => this.closeTree() }
     ]
     const m = (t) => !q || (t || '').toLowerCase().includes(q.toLowerCase())
@@ -189,7 +231,7 @@ export class App extends Component {
     this.state.places.forEach(p => { if (m(p.name)) out.push({ kind: 'lieu', label: p.name, sub: p.region, act: () => this.select('place', p.id) }) })
     cmds.forEach(c => { if (m(c.label)) out.push({ kind: c.kind, label: c.label, sub: '↵', act: c.act }) })
     const qq = (q || '').trim()
-    if (qq && !this.state.people.some(p => p.name.toLowerCase() === qq.toLowerCase())) {
+    if (qq && this.peutEditer() && !this.state.people.some(p => p.name.toLowerCase() === qq.toLowerCase())) {
       out.push({ kind: 'créer', label: 'créer la personne « ' + qq + ' »', sub: 'nouvelle fiche', act: () => { const id = this.createPerson(qq); this.select('person', id) } })
     }
     return out.slice(0, 40)
@@ -347,6 +389,7 @@ export class App extends Component {
         </div>
         {S.paletteOpen && <Palette app={this} />}
         {S.panelOpen && S.draft && <EventPanel app={this} />}
+        {S.partageOpen && <PartagePanel app={this} />}
       </div>
     )
   }

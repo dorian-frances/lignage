@@ -22,8 +22,9 @@ export function PersonView({ app }) {
 
   // `field` : propriété modifiable au clic, ou null quand la valeur est dérivée
   // des événements (naissance, décès, parenté…) et donc en lecture seule.
+  const editable = app.peutEditer()
   const mkField = (slot, label, value, field, hint) => ({
-    slot, label, value: value || '—', field,
+    slot, label, value: value || '—', field: editable ? field : null,
     editing: S.editing === slot,
     hint: field ? (hint || 'modifier') : 'lecture seule'
   })
@@ -98,9 +99,9 @@ export function PersonView({ app }) {
         <Avatar name={p.name} size={64} fontSize={20} color="var(--main)" />
         <div style="flex:1">
           <div style="display:flex;align-items:baseline;gap:12px">
-            {S.editing === 'title'
+            {editable && S.editing === 'title'
               ? editInput('name', 'font-size:28px;font-weight:500;letter-spacing:-.03em;color:var(--main);border-bottom:1px solid var(--main);min-width:min(100%,420px)')
-              : <h1 data-edit onClick={() => app.startEdit('title', p.name)} title="renommer" style="margin:0;font-size:28px;font-weight:500;letter-spacing:-.03em">{p.name}</h1>}
+              : <h1 data-edit={editable || null} onClick={() => editable && app.startEdit('title', p.name)} title={editable ? 'renommer' : null} style="margin:0;font-size:28px;font-weight:500;letter-spacing:-.03em">{p.name}</h1>}
             <span style="font-size:12px;color:var(--sub)">{life(v)}</span>
           </div>
           <div style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap">
@@ -114,7 +115,7 @@ export function PersonView({ app }) {
           {manquants.length ? (
             <div style="font-size:10px;color:var(--sub);max-width:200px;margin:6px 0 0 auto;text-wrap:pretty">manque : {manquants.join(', ')}</div>
           ) : null}
-          {!confirming ? (
+          {!editable ? null : !confirming ? (
             <Act onClick={() => app.setState({ confirmDel: p.id })} style="display:inline-block;margin-top:12px;cursor:pointer">supprimer la fiche</Act>
           ) : (
             <div style="margin-top:12px;text-align:right">
@@ -188,13 +189,15 @@ export function PersonView({ app }) {
                   {[(app.L(e.place) || {}).name, 'rôle : ' + app.roleIn(e, p.id), e.parts.length > 1 ? e.parts.filter(x => x[0] !== p.id).map(x => (app.P(x[0]) || {}).name).join(' · ') : null].filter(Boolean).join('  —  ')}
                 </div>
               </div>
-              <Act style="align-self:center;display:flex;gap:10px">
-                <span onClick={(ev) => { ev.stopPropagation(); app.openDraft(e.id) }} style="cursor:pointer">modifier</span>
-                <span onClick={(ev) => { ev.stopPropagation(); app.delEvent(e.id) }} style="color:var(--err);cursor:pointer">supprimer</span>
-              </Act>
+              {editable && (
+                <Act style="align-self:center;display:flex;gap:10px">
+                  <span onClick={(ev) => { ev.stopPropagation(); app.openDraft(e.id) }} style="cursor:pointer">modifier</span>
+                  <span onClick={(ev) => { ev.stopPropagation(); app.delEvent(e.id) }} style="color:var(--err);cursor:pointer">supprimer</span>
+                </Act>
+              )}
             </div>
           ))}
-          <DashedAction onClick={() => app.openDraft()} style="margin-top:8px">rattacher un événement à cette personne</DashedAction>
+          {editable && <DashedAction onClick={() => app.openDraft()} style="margin-top:8px">rattacher un événement à cette personne</DashedAction>}
         </section>
       </div>
     </div>

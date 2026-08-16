@@ -32,6 +32,12 @@ export function Header({ app }) {
           <Square />
           <span>{S.theme === 'dark' ? 'sombre' : 'clair'}</span>
         </span>
+        {app.peutPartager() && db.mode === 'supabase' && (
+          <span onClick={() => { app.setState({ partageOpen: true }); app.chargerMembres() }} style="cursor:pointer;color:var(--sub);font-size:11px">partage</span>
+        )}
+        {!app.peutEditer() && (
+          <span title="vous consultez cet arbre sans pouvoir le modifier" style="font-size:10px;color:var(--sub);background:var(--subalt);padding:2px 6px">lecture seule</span>
+        )}
         {email && (
           <span data-hov style="display:flex;align-items:center;gap:10px;font-size:11px;color:var(--sub)">
             <span>{email}</span>

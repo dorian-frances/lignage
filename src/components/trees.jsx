@@ -35,7 +35,10 @@ export function TreePicker({ app }) {
           <div key={t.id} data-row onClick={() => app.openTree(t)} style="display:flex;align-items:center;gap:10px;padding:9px 10px;cursor:pointer;border-bottom:1px solid var(--line)">
             <span style="color:var(--main);font-size:11px">◆</span>
             <span style="flex:1;font-size:13px">{t.name}</span>
-            {confirming !== t.id ? (
+            {app.role(t) !== 'proprietaire' && (
+              <span style="font-size:10px;color:var(--sub);letter-spacing:.06em">partagé · {app.role(t) === 'editeur' ? 'éditeur' : 'lecteur'}</span>
+            )}
+            {app.role(t) !== 'proprietaire' ? null : confirming !== t.id ? (
               <Act style="display:flex;gap:10px;align-items:center">
                 <span>{fmt((t.created_at || '').slice(0, 10))}</span>
                 <span onClick={(e) => { e.stopPropagation(); setConfirming(t.id) }} title="supprimer" style="font-size:11px;cursor:pointer">×</span>

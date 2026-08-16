@@ -115,6 +115,30 @@ export function completude(state, person, vitals) {
   return { pct, manquants: manquants.map(c => c.label) }
 }
 
+// ---- droits sur un arbre ----
+//
+// L'interface s'appuie dessus pour masquer ce qui est interdit, mais elle ne
+// protège rien : la garantie tient aux politiques RLS de `supabase/schema.sql`.
+// Ici on ne fait que refléter la décision de la base.
+
+export const PROPRIETAIRE = 'proprietaire'
+export const EDITEUR = 'editeur'
+export const LECTEUR = 'lecteur'
+
+// L'invitation se fait par adresse : elle vaut avant même que la personne se
+// soit connectée une première fois.
+export function roleSurArbre(tree, membres, utilisateur) {
+  if (!tree) return null
+  if (!utilisateur) return PROPRIETAIRE // mode local : pas de comptes, pas de partage
+  if (tree.owner_id && tree.owner_id === utilisateur.id) return PROPRIETAIRE
+  const courriel = (utilisateur.email || '').toLowerCase()
+  const m = (membres || []).find(x => x.tree_id === tree.id && (x.email || '').toLowerCase() === courriel)
+  return m ? m.role : (tree.owner_id ? null : PROPRIETAIRE)
+}
+
+export const peutEditer = (role) => role === PROPRIETAIRE || role === EDITEUR
+export const peutPartager = (role) => role === PROPRIETAIRE
+
 // ---- contrôles de cohérence ----
 //
 // Un arbre se dégrade silencieusement : une date saisie de travers ne se voit

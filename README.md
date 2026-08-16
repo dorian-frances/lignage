@@ -4,7 +4,7 @@ Arbre généalogique familial, dans l'esprit Notion / Capacities / Obsidian, ave
 
 Tout repose sur des entités génériques reliées entre elles :
 
-- **arbre** — un espace indépendant, comme un vault Obsidian ; on peut en créer plusieurs (famille paternelle, branche maternelle…) et le dernier arbre ouvert est mémorisé pour les visites suivantes. Chaque arbre appartient au compte Google qui l'a créé : la RLS garantit côté base qu'un autre compte ne peut ni le voir ni le modifier (le partage entre comptes viendra plus tard via une table `tree_members`) ;
+- **arbre** — un espace indépendant, comme un vault Obsidian ; on peut en créer plusieurs (famille paternelle, branche maternelle…) et le dernier arbre ouvert est mémorisé pour les visites suivantes. Chaque arbre appartient au compte Google qui l'a créé, qui peut l'ouvrir à d'autres **en lecture ou en écriture** — voir « Partager un arbre » plus bas ;
 - **personne** — une fiche d'identité, une chronologie ;
 - **événement** — naissance, mariage, décès… rattache une ou plusieurs personnes avec un rôle (`enfant`, `père`, `mère`, `époux`, `témoin`…) ; l'arbre est **dérivé** des événements de type naissance et mariage ;
 - **lieu** — rattaché aux événements.
@@ -85,6 +85,17 @@ Vercel crée une URL unique par branche et par commit (`lignage-<hash>-<compte>.
 ### Domaine personnalisé
 
 En ajoutant un domaine sur Vercel, penser à reporter la nouvelle origine dans la *Site URL* et les *Redirect URLs* de Supabase (là encore avec et sans `/**`).
+
+## Partager un arbre
+
+Le propriétaire d'un arbre l'ouvre à d'autres depuis l'entrée **partage** de l'en-tête (ou `⌘ K` → « partager cet arbre ») :
+
+- **lecteur** — consulte, ne modifie rien ;
+- **éditeur** — ajoute et corrige, mais ne peut ni partager, ni supprimer l'arbre.
+
+L'invitation se fait **par adresse électronique** : l'invité n'a pas besoin d'avoir déjà un compte, l'accès s'ouvre à sa première connexion Google. L'arbre partagé apparaît alors dans son sélecteur, marqué de son rôle.
+
+Les droits sont appliqués par la base, pas par l'interface : `can_access_tree()` gouverne la lecture et `can_edit_tree()` l'écriture, dans [`supabase/schema.sql`](supabase/schema.sql). L'interface se contente de masquer ce qui est de toute façon refusé — un lecteur qui contournerait l'affichage se heurterait aux politiques RLS.
 
 ## Tests
 

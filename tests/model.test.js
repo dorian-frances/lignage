@@ -1,7 +1,8 @@
 import { describe, it, expect } from 'vitest'
 import {
   parentsOf, childrenOf, spousesOf, partnersOf, siblingsOf, eventsOf,
-  vitalsIndex, datedPerson, upsertEvent, detachPerson, completude, CRITERES_DOSSIER, anomalies
+  vitalsIndex, datedPerson, upsertEvent, detachPerson, completude, CRITERES_DOSSIER, anomalies,
+  roleSurArbre, peutEditer, peutPartager, PROPRIETAIRE, EDITEUR, LECTEUR
 } from '../src/model.js'
 
 const personne = (id, name, extra = {}) => ({ id, name, sex: null, birth: null, bp: null, death: null, dp: null, job: null, ...extra })
@@ -329,5 +330,51 @@ describe('cohérence — faux positifs à ne pas produire', () => {
       ]
     }
     expect(anomalies(s, { eventLinks }).map(x => x.code)).toContain('evenement-apres-deces')
+  })
+})
+
+describe('droits sur un arbre', () => {
+  const moi = { id: 'u1', email: 'Dorian@Exemple.fr' }
+  const autre = { id: 'u2', email: 'cousine@exemple.fr' }
+  const arbre = { id: 'a1', name: 'famille', owner_id: 'u1' }
+
+  it('reconnaît le propriétaire', () => {
+    expect(roleSurArbre(arbre, [], moi)).toBe(PROPRIETAIRE)
+    expect(peutEditer(roleSurArbre(arbre, [], moi))).toBe(true)
+    expect(peutPartager(roleSurArbre(arbre, [], moi))).toBe(true)
+  })
+
+  it('accorde l’écriture à un éditeur invité, mais pas le partage', () => {
+    const membres = [{ tree_id: 'a1', email: 'cousine@exemple.fr', role: 'editeur' }]
+    expect(roleSurArbre(arbre, membres, autre)).toBe(EDITEUR)
+    expect(peutEditer(EDITEUR)).toBe(true)
+    expect(peutPartager(EDITEUR)).toBe(false)
+  })
+
+  it('limite un lecteur à la consultation', () => {
+    const membres = [{ tree_id: 'a1', email: 'cousine@exemple.fr', role: 'lecteur' }]
+    expect(roleSurArbre(arbre, membres, autre)).toBe(LECTEUR)
+    expect(peutEditer(LECTEUR)).toBe(false)
+    expect(peutPartager(LECTEUR)).toBe(false)
+  })
+
+  it('ignore la casse de l’adresse — Google la renvoie telle que saisie', () => {
+    const membres = [{ tree_id: 'a1', email: 'DORIAN@exemple.FR', role: 'editeur' }]
+    expect(roleSurArbre({ ...arbre, owner_id: 'u9' }, membres, moi)).toBe(EDITEUR)
+  })
+
+  it('ne donne aucun rôle à qui n’est ni propriétaire ni invité', () => {
+    expect(roleSurArbre(arbre, [], autre)).toBe(null)
+    expect(peutEditer(null)).toBe(false)
+  })
+
+  it('ne confond pas les arbres entre eux', () => {
+    const membres = [{ tree_id: 'AUTRE', email: 'cousine@exemple.fr', role: 'editeur' }]
+    expect(roleSurArbre(arbre, membres, autre)).toBe(null)
+  })
+
+  it('laisse tout faire en mode local, où il n’y a pas de comptes', () => {
+    expect(roleSurArbre({ id: 'a1', name: 'local' }, [], null)).toBe(PROPRIETAIRE)
+    expect(peutEditer(roleSurArbre({ id: 'a1' }, [], null))).toBe(true)
   })
 })

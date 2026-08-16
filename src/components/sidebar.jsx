@@ -10,6 +10,7 @@ export function Sidebar({ app }) {
   const people = S.people.filter(p => mk(p.name))
   const events = S.events.slice().sort((a, b) => a.date < b.date ? -1 : 1).filter(e => mk(e.title) || mk(e.type))
   const places = S.places.filter(p => mk(p.name))
+  const editable = app.peutEditer()
 
   return (
     <aside style="border-right:1px solid var(--line);display:flex;flex-direction:column;overflow:hidden">
@@ -19,7 +20,7 @@ export function Sidebar({ app }) {
       </div>
       <div style="overflow-y:auto;padding-bottom:24px">
 
-        {S.people.length === 0 && (
+        {S.people.length === 0 && editable && (
           <DashedAction onClick={() => app.importSeed()} style="margin:14px;text-wrap:pretty">
             arbre vide — importer le jeu de démonstration (famille Vasseur)
           </DashedAction>
@@ -30,7 +31,7 @@ export function Sidebar({ app }) {
           <div key={p.id} data-row data-sel={S.sel.kind === 'person' && S.sel.id === p.id ? '1' : null} onClick={() => app.select('person', p.id)} style="display:flex;align-items:center;gap:9px;padding:6px 14px;cursor:pointer">
             <Avatar name={p.name} />
             <span style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px">{p.name}</span>
-            {S.confirmDel !== p.id ? (
+            {!editable ? null : S.confirmDel !== p.id ? (
               <Act style="display:flex;gap:8px;align-items:center">
                 <span>{life(app.dated(p))}</span>
                 <span onClick={(e) => { e.stopPropagation(); app.setState({ confirmDel: p.id }) }} title="supprimer" style="font-size:11px;cursor:pointer">×</span>

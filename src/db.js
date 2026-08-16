@@ -56,6 +56,30 @@ export function signOut() {
 const readLocalTrees = () => JSON.parse(localStorage.getItem(TREES_KEY) || 'null')
 const writeLocalTrees = (trees) => localStorage.setItem(TREES_KEY, JSON.stringify(trees))
 
+// ---- partage ----
+
+export async function listMembers(treeId) {
+  if (!supabase) return []
+  const { data, error } = await supabase.from('tree_members').select('*').eq('tree_id', treeId).order('email')
+  if (error) throw error
+  return data
+}
+
+// L'invitation vaut par l'adresse : la personne n'a pas besoin d'exister comme
+// compte, l'accès s'ouvrira à sa première connexion.
+export async function shareTree(treeId, email, role) {
+  if (!supabase) return
+  const { error } = await supabase.from('tree_members')
+    .upsert({ tree_id: treeId, email: email.trim().toLowerCase(), role }, { onConflict: 'tree_id,email' })
+  if (error) throw error
+}
+
+export async function unshareTree(treeId, email) {
+  if (!supabase) return
+  const { error } = await supabase.from('tree_members').delete().eq('tree_id', treeId).eq('email', email)
+  if (error) throw error
+}
+
 export async function listTrees() {
   if (!supabase) {
     let trees = readLocalTrees()
@@ -71,11 +95,17 @@ export async function listTrees() {
       }
       writeLocalTrees(trees)
     }
-    return trees
+    return { trees, membres: [] }
   }
-  const { data, error } = await supabase.from('trees').select('*').order('created_at')
-  if (error) throw error
-  return data
+  // La RLS fait remonter les arbres possédés *et* ceux auxquels on est invité ;
+  // les adhésions permettent d'en déduire le rôle sans requête par arbre.
+  const [arbres, adhesions] = await Promise.all([
+    supabase.from('trees').select('*').order('created_at'),
+    supabase.from('tree_members').select('tree_id,email,role')
+  ])
+  if (arbres.error) throw arbres.error
+  if (adhesions.error) throw adhesions.error
+  return { trees: arbres.data, membres: adhesions.data }
 }
 
 export async function createTree({ id, name }) {

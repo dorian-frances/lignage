@@ -8,6 +8,7 @@ export function EventView({ app }) {
   if (!e) return <div style="padding:26px 32px;color:var(--sub);font-size:12px">aucun événement</div>
 
   const relie = eventLinks(e.type, e.parts.map(p => p[1]))
+  const editable = app.peutEditer()
   const confirming = S.confirmDel === e.id
 
   return (
@@ -18,7 +19,7 @@ export function EventView({ app }) {
           <h1 style="margin:8px 0 0;font-size:26px;font-weight:500;letter-spacing:-.03em">{e.title}</h1>
           <div style="margin-top:6px;color:var(--main);font-size:12px">{fmt(e.date)}<span style="color:var(--sub)"> · {(app.L(e.place) || {}).name || 'lieu inconnu'}</span></div>
         </div>
-        {!confirming ? (
+        {!editable ? null : !confirming ? (
           <div style="display:flex;gap:14px;flex:0 0 auto;padding-top:2px">
             <span onClick={() => app.openDraft(e.id)} style="font-size:11px;color:var(--main);cursor:pointer">modifier</span>
             <Act onClick={() => app.setState({ confirmDel: e.id })} style="cursor:pointer">supprimer</Act>
@@ -31,7 +32,7 @@ export function EventView({ app }) {
       </div>
 
       {!relie && (
-        <div data-row onClick={() => app.openDraft(e.id)} style="margin-top:20px;padding:10px 12px;border-left:2px solid var(--err);font-size:11px;color:var(--sub);cursor:pointer;text-wrap:pretty">
+        <div data-row onClick={() => editable && app.openDraft(e.id)} style="margin-top:20px;padding:10px 12px;border-left:2px solid var(--err);font-size:11px;color:var(--sub);cursor:pointer;text-wrap:pretty">
           <span style="color:var(--err)">cet événement n'apparaît pas dans l'arbre</span> — il lui faut {missingRolesHint(e.type)}. cliquer pour corriger les rôles.
         </div>
       )}
