@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { aretesFamille, pointsArticulation, layoutChampLibre } from '../src/champlibre.js'
+import { aretesFamille, pointsArticulation, layoutChampLibre, zoomer, versRepere, ZOOM_MIN, ZOOM_MAX } from '../src/champlibre.js'
 
 const personne = (id, name) => ({ id, name, sex: null, birth: null, bp: null, death: null, dp: null, job: null })
 const naissance = (id, enfant, pere, mere) => ({
@@ -184,5 +184,68 @@ describe('échelle du dessin', () => {
     const large = etendue(layoutChampLibre(s.people, a, { serrage: 1.2 }).pos)
     const serre = etendue(layoutChampLibre(s.people, a, { serrage: 0.4 }).pos)
     expect(serre.l).toBeLessThan(large.l)
+  })
+})
+
+describe('cadrage : zoom et déplacement', () => {
+  const base = { x: 0, y: 0, w: 1000, h: 500 }
+
+  it('resserre le rectangle observé quand on zoome', () => {
+    const c = zoomer(base, { x: 500, y: 250 }, 1 / 2, base)
+    expect(c.w).toBe(500)
+    expect(c.h).toBe(250)
+  })
+
+  it('laisse immobile le point visé — c’est ce qui fait un zoom', () => {
+    const point = { x: 800, y: 400 }
+    const c = zoomer(base, point, 1 / 2, base)
+    // le point occupe la même position relative dans le nouveau rectangle
+    expect((point.x - c.x) / c.w).toBeCloseTo((point.x - base.x) / base.w, 6)
+    expect((point.y - c.y) / c.h).toBeCloseTo((point.y - base.y) / base.h, 6)
+  })
+
+  it('conserve les proportions', () => {
+    const c = zoomer(base, { x: 100, y: 100 }, 1 / 3, base)
+    expect(c.w / c.h).toBeCloseTo(base.w / base.h, 6)
+  })
+
+  it('borne le zoom des deux côtés', () => {
+    let c = base
+    for (let i = 0; i < 60; i++) c = zoomer(c, { x: 500, y: 250 }, 1 / 1.5, base)
+    expect(c.w).toBeCloseTo(base.w / ZOOM_MAX, 6)
+
+    let d = base
+    for (let i = 0; i < 60; i++) d = zoomer(d, { x: 500, y: 250 }, 1.5, base)
+    expect(d.w).toBeCloseTo(base.w / ZOOM_MIN, 6)
+  })
+
+  it('revient au même rectangle après un zoom puis son inverse', () => {
+    const p = { x: 300, y: 120 }
+    const c = zoomer(zoomer(base, p, 1 / 2, base), p, 2, base)
+    expect(c.x).toBeCloseTo(base.x, 6)
+    expect(c.w).toBeCloseTo(base.w, 6)
+  })
+})
+
+describe('conversion écran → dessin', () => {
+  it('rend le coin du rectangle quand les proportions coïncident', () => {
+    const cadre = { x: 100, y: 50, w: 200, h: 100 }
+    const rect = { left: 0, top: 0, width: 400, height: 200 }
+    const p = versRepere(cadre, rect, 0, 0)
+    expect(p.x).toBeCloseTo(100, 6)
+    expect(p.y).toBeCloseTo(50, 6)
+    expect(p.echelle).toBeCloseTo(2, 6)
+  })
+
+  it('tient compte des marges quand les proportions diffèrent', () => {
+    // Cadre carré dans un rectangle large : le dessin est centré, avec du vide
+    // de part et d'autre. Sans en tenir compte, le zoom dériverait.
+    const cadre = { x: 0, y: 0, w: 100, h: 100 }
+    const rect = { left: 0, top: 0, width: 400, height: 200 }
+    const centre = versRepere(cadre, rect, 200, 100)
+    expect(centre.x).toBeCloseTo(50, 6)
+    expect(centre.y).toBeCloseTo(50, 6)
+    // le bord gauche de l'élément tombe hors du dessin
+    expect(versRepere(cadre, rect, 0, 100).x).toBeLessThan(0)
   })
 })

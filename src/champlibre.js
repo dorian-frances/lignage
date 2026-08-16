@@ -76,6 +76,44 @@ export function pointsArticulation(ids, aretes) {
   return articulations
 }
 
+// ---- cadrage ----
+//
+// Le dessin est mis à l'échelle de son cadre : plus la famille grandit, plus
+// les noms rétrécissent. Zoom et déplacement agissent sur le rectangle observé
+// (le `viewBox` du SVG) plutôt que sur les positions, qui restent celles de la
+// simulation.
+
+export const ZOOM_MIN = 0.35   // on ne dézoome guère au-delà du cadrage complet
+export const ZOOM_MAX = 14
+
+// Zoome autour d'un point, qui ne doit pas bouger sous le curseur — c'est ce
+// qui distingue un zoom d'un simple changement d'échelle.
+export function zoomer(cadre, point, facteur, base) {
+  const vise = cadre.w * facteur
+  const l = Math.min(Math.max(vise, base.w / ZOOM_MAX), base.w / ZOOM_MIN)
+  const reel = l / cadre.w
+  const h = cadre.h * reel
+  return {
+    x: point.x - (point.x - cadre.x) * reel,
+    y: point.y - (point.y - cadre.y) * reel,
+    w: l, h
+  }
+}
+
+// Convertit un point de l'écran vers le repère du dessin, en tenant compte du
+// letterboxing de `xMidYMid meet` — sans quoi le zoom dérive dès que les
+// proportions du cadre et du rectangle observé diffèrent.
+export function versRepere(cadre, rect, clientX, clientY) {
+  const echelle = Math.min(rect.width / cadre.w, rect.height / cadre.h)
+  const margeX = (rect.width - cadre.w * echelle) / 2
+  const margeY = (rect.height - cadre.h * echelle) / 2
+  return {
+    x: cadre.x + (clientX - rect.left - margeX) / echelle,
+    y: cadre.y + (clientY - rect.top - margeY) / echelle,
+    echelle
+  }
+}
+
 // Simulation de forces (Fruchterman-Reingold). Déterministe : les positions de
 // départ suivent une spirale d'angle d'or plutôt qu'un tirage au sort, et la
 // même famille produit toujours le même dessin.
