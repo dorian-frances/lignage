@@ -1,7 +1,7 @@
 import { Component } from 'preact'
 import * as db from './db.js'
 import { seedPeople, seedEvents, seedPlaces } from './seed.js'
-import { EVENT_TYPES, fmt, life, slug, linkingRoles } from './util.js'
+import { EVENT_TYPES, fmt, life, slug, linkingRoles, eventLinks } from './util.js'
 import * as M from './model.js'
 import { Header } from './components/header.jsx'
 import { Sidebar } from './components/sidebar.jsx'
@@ -9,6 +9,7 @@ import { PersonView } from './components/person.jsx'
 import { EventView } from './components/event.jsx'
 import { PlaceView } from './components/place.jsx'
 import { TreeView } from './components/treeview.jsx'
+import { CoherenceView } from './components/coherence.jsx'
 import { TreePicker } from './components/trees.jsx'
 import { Palette } from './components/palette.jsx'
 import { EventPanel } from './components/panel.jsx'
@@ -138,6 +139,19 @@ export class App extends Component {
   }
   dated(p) { return M.datedPerson(p, this.vitals()) }
 
+  // Recalculé seulement quand personnes ou événements changent : le contrôle
+  // parcourt tout l'arbre, il n'a pas à tourner à chaque frappe.
+  anomalies() {
+    const { people, events } = this.state
+    if (this._anoP !== people || this._anoE !== events) {
+      this._ano = M.anomalies(this.state, { eventLinks })
+      this._anoP = people
+      this._anoE = events
+    }
+    return this._ano
+  }
+  anomaliesDe(id) { return this.anomalies().filter(a => a.personId === id || a.eventId === id) }
+
   evOf(id) { return M.eventsOf(this.state, id) }
   roleIn(e, id) { const f = e.parts.find(x => x[0] === id); return f ? f[1] : '' }
   parents(id) { return M.parentsOf(this.state, id) }
@@ -165,6 +179,7 @@ export class App extends Component {
     const cmds = [
       { kind: 'commande', label: 'basculer le thème', act: () => { this.toggleTheme(); this.setState({ paletteOpen: false }) } },
       { kind: 'commande', label: "ouvrir l'arbre", act: () => this.setState({ view: 'tree', paletteOpen: false }) },
+      { kind: 'commande', label: 'contrôler la cohérence', act: () => this.setState({ view: 'coherence', paletteOpen: false }) },
       { kind: 'commande', label: 'nouvel événement', act: () => this.openDraft() },
       { kind: 'commande', label: "changer d'arbre", act: () => this.closeTree() }
     ]
@@ -313,7 +328,8 @@ export class App extends Component {
     if (db.mode === 'supabase' && !S.session) return <Login app={this} />
     if (!S.tree) return <TreePicker app={this} />
 
-    const view = S.view === 'tree' ? <TreeView app={this} />
+    const view = S.view === 'coherence' ? <CoherenceView app={this} />
+      : S.view === 'tree' ? <TreeView app={this} />
       : S.sel.kind === 'event' ? <EventView app={this} />
       : S.sel.kind === 'place' ? <PlaceView app={this} />
       : <PersonView app={this} />

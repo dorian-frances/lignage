@@ -115,6 +115,151 @@ export function completude(state, person, vitals) {
   return { pct, manquants: manquants.map(c => c.label) }
 }
 
+// ---- contrôles de cohérence ----
+//
+// Un arbre se dégrade silencieusement : une date saisie de travers ne se voit
+// pas, et fausse ensuite tout ce qui en est déduit. Ces contrôles ne portent
+// que sur des contradictions *factuelles*, décelables par le calcul — jamais
+// sur ce qui serait seulement inhabituel.
+//
+// Principe directeur : ne rien signaler dont on ne soit certain. Une date
+// partielle couvre un intervalle (« 1992 » va du 1ᵉʳ janvier au 31 décembre) ;
+// on n'accuse que si les intervalles ne peuvent pas se recouvrir.
+
+const dateParts = (d) => {
+  const [y, m, j] = (d || '').split('-')
+  return [y ? +y : null, m ? +m : null, j ? +j : null]
+}
+
+// Bornes d'une date éventuellement partielle, en AAAAMMJJ comparable.
+const bornes = (d) => {
+  const [y, m, j] = dateParts(d)
+  if (y == null) return null
+  if (m == null) return [y * 10000 + 101, y * 10000 + 1231]
+  if (j == null) return [y * 10000 + m * 100 + 1, y * 10000 + m * 100 + 31]
+  const v = y * 10000 + m * 100 + j
+  return [v, v]
+}
+
+// `a` est-il certainement postérieur à `b` ? Faux dès qu'un doute subsiste.
+const surementApres = (a, b) => {
+  const A = bornes(a), B = bornes(b)
+  return !!(A && B) && A[0] > B[1]
+}
+
+const ecartAnnees = (a, b) => {
+  const [ya] = dateParts(a), [yb] = dateParts(b)
+  return ya != null && yb != null ? yb - ya : null
+}
+
+export const AGE_PARENT_MIN = 12
+export const LONGEVITE_MAX = 120
+// Un enfant peut naître après la mort de son père : on ne signale qu'au-delà
+// d'une année pleine, la précision des dates ne permettant pas mieux.
+const TOLERANCE_POSTHUME_ANS = 1
+
+// Une personne est-elle son propre ancêtre ? Une filiation circulaire ferait
+// diverger tout parcours de l'arbre, il faut la détecter explicitement.
+function ancetreDeLuiMeme(state, id) {
+  const vus = new Set()
+  const pile = [...parentsOf(state, id)]
+  while (pile.length) {
+    const n = pile.pop()
+    if (n === id) return true
+    if (vus.has(n)) continue
+    vus.add(n)
+    pile.push(...parentsOf(state, n))
+  }
+  return false
+}
+
+// Renvoie la liste des anomalies, chacune rattachée à la personne ou à
+// l'événement où l'utilisateur pourra la corriger.
+export function anomalies(state, options = {}) {
+  const eventLinks = options.eventLinks || (() => true)
+  const vitals = vitalsIndex(state.events)
+  const out = []
+  const ajout = (a) => out.push(a)
+
+  for (const personne of state.people) {
+    const v = datedPerson(personne, vitals)
+
+    if (v.birth && v.death && surementApres(v.birth, v.death)) {
+      ajout({ code: 'deces-avant-naissance', gravite: 'erreur', personId: personne.id,
+        message: `${v.name} : le décès (${v.death}) précède la naissance (${v.birth})` })
+    }
+
+    const duree = v.birth && v.death ? ecartAnnees(v.birth, v.death) : null
+    if (duree != null && duree > LONGEVITE_MAX) {
+      ajout({ code: 'longevite', gravite: 'doute', personId: personne.id,
+        message: `${v.name} aurait vécu ${duree} ans` })
+    }
+
+    if (ancetreDeLuiMeme(state, personne.id)) {
+      ajout({ code: 'filiation-circulaire', gravite: 'erreur', personId: personne.id,
+        message: `${v.name} est son propre ancêtre` })
+      continue // les contrôles de filiation qui suivent boucleraient
+    }
+
+    // Rapport aux parents, par le rôle porté dans la naissance — c'est lui qui
+    // dit s'il s'agit du père ou de la mère, pas le champ `sex`.
+    const naissance = state.events.find(e => e.type === 'naissance' && e.parts.some(p => p[0] === personne.id && p[1] === 'enfant'))
+    if (naissance && v.birth) {
+      for (const [parentId, role] of naissance.parts.filter(p => p[1] === 'père' || p[1] === 'mère')) {
+        const parent = datedPerson(personById(state, parentId), vitals)
+        if (!parent) continue
+
+        const age = parent.birth ? ecartAnnees(parent.birth, v.birth) : null
+        if (age != null && age < AGE_PARENT_MIN) {
+          ajout({ code: 'parent-trop-jeune', gravite: 'erreur', personId: parentId, eventId: naissance.id,
+            message: age < 0
+              ? `${parent.name} est né·e après son enfant ${v.name}`
+              : `${parent.name} aurait eu ${age} ans à la naissance de ${v.name}` })
+        }
+
+        if (parent.death) {
+          const posthume = ecartAnnees(parent.death, v.birth)
+          const trop = role === 'mère'
+            ? surementApres(v.birth, parent.death)
+            : posthume != null && posthume > TOLERANCE_POSTHUME_ANS
+          if (trop) {
+            ajout({ code: 'naissance-posthume', gravite: 'erreur', personId: parentId, eventId: naissance.id,
+              message: `${v.name} naît (${v.birth}) après le décès de ${role === 'mère' ? 'sa mère' : 'son père'} ${parent.name} (${parent.death})` })
+          }
+        }
+      }
+    }
+  }
+
+  for (const e of state.events) {
+    if (!eventLinks(e.type, e.parts.map(p => p[1]))) {
+      ajout({ code: 'roles-sans-effet', gravite: 'doute', eventId: e.id,
+        message: `« ${e.title} » n'apparaît pas dans l'arbre : rôles à compléter` })
+    }
+    if (!e.date) continue
+    for (const [id, role] of e.parts) {
+      const v = datedPerson(personById(state, id), vitals)
+      if (!v) continue
+      // Un père nommé dans une naissance n'y « participe » pas : il peut être
+      // mort avant. Ce cas relève du contrôle de naissance posthume, qui sait
+      // le tolérer — l'inclure ici produirait un doublon fautif.
+      if (e.type === 'naissance' && (role === 'père' || role === 'mère')) continue
+      // Le décès lui-même a évidemment lieu après la vie : on l'excepte.
+      if (v.death && e.type !== 'décès' && surementApres(e.date, v.death)) {
+        ajout({ code: 'evenement-apres-deces', gravite: 'erreur', personId: id, eventId: e.id,
+          message: `${v.name} participe à « ${e.title} » (${e.date}) après son décès (${v.death})` })
+      }
+      // La naissance date la personne : elle ne peut pas lui être antérieure.
+      if (v.birth && e.type !== 'naissance' && surementApres(v.birth, e.date)) {
+        ajout({ code: 'evenement-avant-naissance', gravite: 'erreur', personId: id, eventId: e.id,
+          message: `${v.name} participe à « ${e.title} » (${e.date}) avant sa naissance (${v.birth})` })
+      }
+    }
+  }
+
+  return out
+}
+
 // Insertion ou mise à jour en place : un événement modifié ne doit jamais
 // produire de doublon.
 export function upsertEvent(events, ev) {

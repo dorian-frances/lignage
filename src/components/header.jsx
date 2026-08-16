@@ -4,6 +4,7 @@ import { Logo, Cursor, Kbd, Square, Act } from '../ui/atoms.jsx'
 export function Header({ app }) {
   const S = app.state
   const email = S.session?.user?.email
+  const erreurs = app.anomalies().filter(a => a.gravite === 'erreur').length
   return (
     <header style="display:flex;align-items:center;justify-content:space-between;padding:0 18px;height:52px;border-bottom:1px solid var(--line)">
       <div style="display:flex;align-items:center;gap:10px">
@@ -17,6 +18,10 @@ export function Header({ app }) {
       <nav style="display:flex;align-items:center;gap:22px">
         <span data-on={S.view === 'dossier' ? '1' : null} onClick={() => app.setState({ view: 'dossier' })} style="cursor:pointer;color:var(--sub);font-size:12px">dossiers</span>
         <span data-on={S.view === 'tree' ? '1' : null} onClick={() => app.setState({ view: 'tree' })} style="cursor:pointer;color:var(--sub);font-size:12px">arbre</span>
+        <span data-on={S.view === 'coherence' ? '1' : null} onClick={() => app.setState({ view: 'coherence' })} style="cursor:pointer;color:var(--sub);font-size:12px;display:flex;align-items:baseline;gap:6px">
+          <span>cohérence</span>
+          {erreurs > 0 && <span style="font-size:10px;color:var(--err)">{erreurs}</span>}
+        </span>
       </nav>
       <div style="display:flex;align-items:center;gap:16px">
         <span onClick={() => app.setState({ paletteOpen: true, pq: '', pIdx: 0 })} style="cursor:pointer;display:flex;align-items:center;gap:8px;color:var(--sub);font-size:11px">

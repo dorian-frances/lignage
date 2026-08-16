@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import {
   parentsOf, childrenOf, spousesOf, partnersOf, siblingsOf, eventsOf,
-  vitalsIndex, datedPerson, upsertEvent, detachPerson, completude, CRITERES_DOSSIER
+  vitalsIndex, datedPerson, upsertEvent, detachPerson, completude, CRITERES_DOSSIER, anomalies
 } from '../src/model.js'
 
 const personne = (id, name, extra = {}) => ({ id, name, sex: null, birth: null, bp: null, death: null, dp: null, job: null, ...extra })
@@ -179,5 +179,155 @@ describe('renommer une personne ne casse aucun lien', () => {
     s.people = s.people.map(p => p.id === 'pere' ? { ...p, name: 'Jean-Pierre' } : p)
     expect(childrenOf(s, 'pere').sort()).toEqual(['moi', 'soeur'])
     expect(parentsOf(s, 'moi').sort()).toEqual(['mere', 'pere'])
+  })
+})
+
+describe('contrôles de cohérence', () => {
+  const eventLinks = (type, roles) => {
+    if (type === 'naissance') return roles.length < 2 || (roles.includes('enfant') && (roles.includes('père') || roles.includes('mère')))
+    return true
+  }
+  const codes = (s) => anomalies(s, { eventLinks }).map(a => a.code)
+
+  it('ne signale rien sur un arbre sain', () => {
+    expect(codes(etat())).toEqual([])
+  })
+
+  it('repère un décès antérieur à la naissance', () => {
+    const s = etat()
+    s.events.push({ id: 'd1', type: 'décès', date: '1980-01-01', place: null, parts: [['moi', 'défunt']], title: 'décès' })
+    expect(codes(s)).toContain('deces-avant-naissance')
+  })
+
+  it('repère un parent né après son enfant', () => {
+    const s = etat()
+    s.events.push({ id: 'np', type: 'naissance', date: '2000-01-01', place: null, parts: [['pere', 'enfant']], title: 'n' })
+    const a = anomalies(s, { eventLinks }).find(x => x.code === 'parent-trop-jeune')
+    expect(a).toBeDefined()
+    expect(a.message).toContain('après son enfant')
+  })
+
+  it('repère un parent trop jeune', () => {
+    const s = etat()
+    s.events.push({ id: 'np', type: 'naissance', date: '1985-01-01', place: null, parts: [['pere', 'enfant']], title: 'n' })
+    expect(codes(s)).toContain('parent-trop-jeune')
+  })
+
+  it('accepte un parent de douze ans — la limite est inclusive', () => {
+    const s = etat()
+    s.events.push({ id: 'np', type: 'naissance', date: '1980-01-01', place: null, parts: [['pere', 'enfant']], title: 'n' })
+    expect(codes(s)).not.toContain('parent-trop-jeune')
+  })
+
+  it('repère un enfant né après le décès de sa mère', () => {
+    const s = etat()
+    s.events.push({ id: 'dm', type: 'décès', date: '1991-01-01', place: null, parts: [['mere', 'défunt']], title: 'décès' })
+    expect(codes(s)).toContain('naissance-posthume')
+  })
+
+  it('tolère une naissance posthume dans l’année pour le père', () => {
+    // État réduit à un seul enfant : la sœur de 1995 serait, elle, bien
+    // postérieure au décès et masquerait ce que l'on veut vérifier.
+    const s = {
+      people: [personne('moi', 'Dorian'), personne('pere', 'Jean'), personne('mere', 'Marie')],
+      places: [],
+      events: [
+        { id: 'n1', type: 'naissance', date: '1992-04-17', place: null, parts: [['moi', 'enfant'], ['pere', 'père'], ['mere', 'mère']], title: 'n' },
+        { id: 'dp', type: 'décès', date: '1992-01-01', place: null, parts: [['pere', 'défunt']], title: 'décès' }
+      ]
+    }
+    expect(codes(s)).not.toContain('naissance-posthume')
+  })
+
+  it('signale au-delà de la tolérance posthume', () => {
+    const s = etat()
+    s.events.push({ id: 'dp', type: 'décès', date: '1988-01-01', place: null, parts: [['pere', 'défunt']], title: 'décès' })
+    expect(codes(s)).toContain('naissance-posthume')
+  })
+
+  it('repère une participation postérieure au décès', () => {
+    const s = etat()
+    s.events.push(
+      { id: 'd1', type: 'décès', date: '2000-01-01', place: null, parts: [['moi', 'défunt']], title: 'décès' },
+      { id: 'm1', type: 'mariage', date: '2010-01-01', place: null, parts: [['moi', 'époux'], ['soeur', 'épouse']], title: 'mariage' }
+    )
+    expect(codes(s)).toContain('evenement-apres-deces')
+  })
+
+  it('n’accuse pas le décès d’être postérieur à lui-même', () => {
+    const s = etat()
+    s.events.push({ id: 'd1', type: 'décès', date: '2000-01-01', place: null, parts: [['moi', 'défunt']], title: 'décès' })
+    expect(codes(s)).not.toContain('evenement-apres-deces')
+  })
+
+  it('repère une participation antérieure à la naissance', () => {
+    const s = etat()
+    s.events.push({ id: 'm1', type: 'mariage', date: '1950-01-01', place: null, parts: [['moi', 'époux'], ['soeur', 'épouse']], title: 'mariage' })
+    expect(codes(s)).toContain('evenement-avant-naissance')
+  })
+
+  it('repère une filiation circulaire sans boucler', () => {
+    const s = etat()
+    // le père devient l'enfant de son propre fils
+    s.events.push({ id: 'boucle', type: 'naissance', date: '1960-01-01', place: null, parts: [['pere', 'enfant'], ['moi', 'père']], title: 'n' })
+    expect(codes(s)).toContain('filiation-circulaire')
+  })
+
+  it('repère une longévité invraisemblable, comme un doute', () => {
+    const s = etat()
+    s.events.push({ id: 'd1', type: 'décès', date: '2150-01-01', place: null, parts: [['moi', 'défunt']], title: 'décès' })
+    const a = anomalies(s, { eventLinks }).find(x => x.code === 'longevite')
+    expect(a.gravite).toBe('doute')
+  })
+
+  it('reprend les événements dont les rôles ne relient personne', () => {
+    const s = etat()
+    s.events = [{ id: 'x', type: 'naissance', date: '1992-04-17', place: null, parts: [['moi', 'sujet'], ['pere', 'sujet']], title: 'naissance' }]
+    expect(codes(s)).toContain('roles-sans-effet')
+  })
+
+  it('n’accuse pas une date partielle dont l’intervalle recouvre l’autre', () => {
+    const s = etat()
+    // décès en 1992 : peut se situer avant comme après le 17 avril, on se tait
+    s.events.push({ id: 'd1', type: 'décès', date: '1992', place: null, parts: [['moi', 'défunt']], title: 'décès' })
+    expect(codes(s)).not.toContain('deces-avant-naissance')
+  })
+
+  it('rattache chaque anomalie à la fiche ou à l’événement à corriger', () => {
+    const s = etat()
+    s.events.push({ id: 'm1', type: 'mariage', date: '1950-01-01', place: null, parts: [['moi', 'époux'], ['soeur', 'épouse']], title: 'mariage' })
+    const a = anomalies(s, { eventLinks }).find(x => x.code === 'evenement-avant-naissance')
+    expect(a.personId).toBe('moi')
+    expect(a.eventId).toBe('m1')
+  })
+})
+
+describe('cohérence — faux positifs à ne pas produire', () => {
+  const eventLinks = () => true
+
+  it('n’accuse pas un père mort de « participer » à la naissance de son enfant', () => {
+    // Cas réel du jeu de démonstration : un père tombé à Verdun, un enfant
+    // posthume. La filiation est légitime, seule la tolérance posthume juge.
+    const s = {
+      people: [personne('enfant', 'Suzanne'), personne('pere', 'Henri')],
+      places: [],
+      events: [
+        { id: 'dp', type: 'décès', date: '1916-06-23', place: null, parts: [['pere', 'défunt']], title: 'décès' },
+        { id: 'n1', type: 'naissance', date: '1917-01-20', place: null, parts: [['enfant', 'enfant'], ['pere', 'père']], title: 'naissance' }
+      ]
+    }
+    expect(anomalies(s, { eventLinks })).toEqual([])
+  })
+
+  it('signale en revanche une présence réelle après le décès', () => {
+    const s = {
+      people: [personne('a', 'Anne'), personne('b', 'Bruno')],
+      places: [],
+      events: [
+        { id: 'd', type: 'décès', date: '1916-06-23', place: null, parts: [['a', 'défunt']], title: 'décès' },
+        { id: 'm', type: 'mariage', date: '1920-01-01', place: null, parts: [['a', 'époux'], ['b', 'épouse']], title: 'mariage' }
+      ]
+    }
+    expect(anomalies(s, { eventLinks }).map(x => x.code)).toContain('evenement-apres-deces')
   })
 })

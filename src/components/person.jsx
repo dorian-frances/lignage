@@ -127,6 +127,12 @@ export function PersonView({ app }) {
         </div>
       </div>
 
+      {app.anomaliesDe(p.id).map((a, i) => (
+        <div key={a.code + i} onClick={() => app.setState({ view: 'coherence' })} style={`margin-top:16px;padding:10px 12px;border-left:2px solid ${a.gravite === 'erreur' ? 'var(--err)' : 'var(--line)'};font-size:11px;color:var(--sub);cursor:pointer;text-wrap:pretty`}>
+          <span style={a.gravite === 'erreur' ? 'color:var(--err)' : ''}>{a.gravite === 'erreur' ? 'incohérence' : 'à vérifier'}</span> — {a.message}
+        </div>
+      ))}
+
       <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(340px,1fr));gap:36px;margin-top:26px;align-items:start">
 
         <section>
