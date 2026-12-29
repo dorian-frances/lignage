@@ -1,5 +1,7 @@
 node_modules
 dist
+# Les arbres : données personnelles, à ne jamais publier.
+data
 .env
 .env.local
 .DS_Store

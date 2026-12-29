@@ -1,33 +1,53 @@
 import { describe, it, expect } from 'vitest'
-import { maskDate, eventLinks, missingRolesHint, linkingRoles, defaultRole, life, age, fmt, hl, wrapLabel } from '../src/util.js'
+import { PLACES, eventLinks, lireDate, dateLongue, quand, de, life, age, hl } from '../src/util.js'
 
-describe('maskDate — les tirets se placent seuls', () => {
-  it('insère les tirets au fil de la frappe', () => {
-    expect(maskDate('1')).toBe('1')
-    expect(maskDate('1992')).toBe('1992')
-    expect(maskDate('19920')).toBe('1992-0')
-    expect(maskDate('199204')).toBe('1992-04')
-    expect(maskDate('1992041')).toBe('1992-04-1')
-    expect(maskDate('19920417')).toBe('1992-04-17')
-  })
-
-  it('reste stable quand la valeur déjà masquée repasse dans le masque', () => {
-    expect(maskDate('1992-04-17')).toBe('1992-04-17')
-  })
-
-  it("laisse l'effacement arrière retirer le tiret sans blocage", () => {
-    // « 1992-0 » moins un caractère : le tiret final doit disparaître de lui-même
-    expect(maskDate('1992-')).toBe('1992')
-    expect(maskDate('1992-04-')).toBe('1992-04')
-  })
-
-  it('ignore ce qui n’est pas un chiffre et plafonne à huit chiffres', () => {
-    expect(maskDate('19a9b2')).toBe('1992')
-    expect(maskDate('1992041789')).toBe('1992-04-17')
+describe('dates — écrites comme on les dit', () => {
+  it('comprend les façons courantes d’écrire une date', () => {
+    for (const t of ['25/08/1922', '25-08-1922', '25.8.1922', '25 août 1922', '25 aout 1922', 'le 25 août 1922', '1922-08-25', '19220825']) {
+      expect(lireDate(t), t).toBe('1922-08-25')
+    }
+    expect(lireDate('1er mai 1900')).toBe('1900-05-01')
+    expect(lireDate('6 nov 2002')).toBe('2002-11-06')
   })
 
   it('accepte une date partielle — courant en généalogie', () => {
-    expect(maskDate('1830')).toBe('1830')
+    expect(lireDate('1922')).toBe('1922')
+    expect(lireDate('août 1922')).toBe('1922-08')
+    expect(lireDate('08/1922')).toBe('1922-08')
+    expect(lireDate('1922-08')).toBe('1922-08')
+  })
+
+  it('distingue l’absence de date d’une date incompréhensible', () => {
+    expect(lireDate('  ')).toBe('')
+    expect(lireDate('vers la Toussaint')).toBe(null)
+    expect(lireDate('25 ju 1922')).toBe(null)       // juin ou juillet ?
+    expect(lireDate('25 jui 1922')).toBe(null)
+  })
+
+  it('refuse une date qui n’existe pas', () => {
+    expect(lireDate('31 février 1900')).toBe(null)
+    expect(lireDate('29/02/1900')).toBe(null)       // 1900 n'est pas bissextile
+    expect(lireDate('29/02/1904')).toBe('1904-02-29')
+    expect(lireDate('12/13/1922')).toBe(null)
+  })
+
+  it('relit ce qu’elle a écrit', () => {
+    for (const d of ['1922-08-25', '1900-05-01', '1970-07', '1916']) expect(lireDate(dateLongue(d))).toBe(d)
+  })
+
+  it('ne dit que ce que l’on sait', () => {
+    expect(dateLongue('1916-11-04')).toBe('4 novembre 1916')
+    expect(dateLongue('1970-07')).toBe('juillet 1970')
+    expect(dateLongue('1916')).toBe('1916')
+    expect(dateLongue(null)).toBe('')
+    expect(quand('1916-11-04')).toBe('le 4 novembre 1916')
+    expect(quand('1970-07')).toBe('en juillet 1970')
+  })
+
+  it('élide devant une voyelle', () => {
+    expect(de('Inès')).toBe("d'Inès")
+    expect(de('Élodie')).toBe("d'Élodie")
+    expect(de('Carole')).toBe('de Carole')
   })
 })
 
@@ -58,33 +78,12 @@ describe('eventLinks — un événement rejoint-il l’arbre ?', () => {
     expect(eventLinks('décès', ['défunt'])).toBe(true)
     expect(eventLinks('diplôme', ['sujet'])).toBe(true)
   })
-
-  it('donne une consigne de correction pour les types structurants', () => {
-    expect(missingRolesHint('naissance')).toContain('enfant')
-    expect(missingRolesHint('mariage')).toContain('époux')
-  })
 })
 
-describe('rôles attribués par défaut selon le type', () => {
-  it('ordonne une naissance en enfant, père, mère', () => {
-    expect(defaultRole('naissance', 0)).toBe('enfant')
-    expect(defaultRole('naissance', 1)).toBe('père')
-    expect(defaultRole('naissance', 2)).toBe('mère')
-  })
-
-  it('ordonne un mariage en époux, épouse', () => {
-    expect(defaultRole('mariage', 0)).toBe('époux')
-    expect(defaultRole('mariage', 1)).toBe('épouse')
-  })
-
-  it('bascule sur témoin au-delà des rôles structurants', () => {
-    expect(defaultRole('naissance', 3)).toBe('témoin')
-    expect(defaultRole('mariage', 2)).toBe('témoin')
-  })
-
-  it('n’invente aucun rôle pour un type inconnu', () => {
-    expect(linkingRoles('anniversaire')).toEqual([])
-    expect(defaultRole('anniversaire', 0)).toBe('témoin')
+describe('places offertes par chaque type', () => {
+  // Des participants laissés à « sujet » ne relieraient personne.
+  it('suffisent à relier les gens dans l’arbre', () => {
+    for (const [type, roles] of Object.entries(PLACES)) expect(eventLinks(type, roles), type).toBe(true)
   })
 })
 
@@ -96,7 +95,7 @@ describe('formatage', () => {
   })
 
   it('calcule l’âge au décès', () => {
-    expect(age({ birth: '1888-03-14', death: '1957-11-02' })).toBe('69 ans (au décès)')
+    expect(age({ birth: '1888-03-14', death: '1957-11-02' })).toBe('69 ans')
   })
 
   it('ne prétend pas connaître un âge sans date de naissance', () => {
@@ -105,6 +104,10 @@ describe('formatage', () => {
 })
 
 describe('âge — l’anniversaire de l’année en cours', () => {
+  it('ne donne pas 187 ans à qui n’a pas de décès connu', () => {
+    expect(age({ birth: '1839-04-13', death: null }, le('2026-12-28'))).toBe('—')
+    expect(age({ birth: '1920-04-13', death: null }, le('2026-12-28'))).toBe('106 ans')
+  })
   const le = (s) => new Date(s + 'T12:00:00')
 
   it('ne compte pas l’année en cours tant que l’anniversaire n’est pas passé', () => {
@@ -123,13 +126,13 @@ describe('âge — l’anniversaire de l’année en cours', () => {
 
   it('applique la même règle à l’âge au décès', () => {
     // Mort en janvier, avant son anniversaire de mars
-    expect(age({ birth: '1888-03-14', death: '1957-01-02' })).toBe('68 ans (au décès)')
-    expect(age({ birth: '1888-03-14', death: '1957-03-14' })).toBe('69 ans (au décès)')
+    expect(age({ birth: '1888-03-14', death: '1957-01-02' })).toBe('68 ans')
+    expect(age({ birth: '1888-03-14', death: '1957-03-14' })).toBe('69 ans')
   })
 
   it('signale une approximation quand la date est partielle', () => {
     expect(age({ birth: '1999', death: null }, le('2026-08-10'))).toBe('≈ 27 ans')
-    expect(age({ birth: '1830', death: '1900' })).toBe('≈ 70 ans (au décès)')
+    expect(age({ birth: '1830', death: '1900' })).toBe('≈ 70 ans')
   })
 
   it('gère un mois connu sans le jour', () => {
@@ -145,40 +148,5 @@ describe('âge — l’anniversaire de l’année en cours', () => {
     expect(hl('Suzanne Delcourt', 'zan')).toEqual({ a: 'Su', b: 'zan', c: 'ne Delcourt' })
     expect(hl('Suzanne', '')).toEqual({ a: 'Suzanne', b: '', c: '' })
     expect(hl('Suzanne', 'xyz')).toEqual({ a: 'Suzanne', b: '', c: '' })
-  })
-
-  it('formate une date absente sans planter', () => {
-    expect(fmt(null)).toBe('—')
-    expect(fmt('1992-04-17')).toBe('1992.04.17')
-  })
-})
-
-describe('wrapLabel — un nom passe à la ligne, jamais à la trappe', () => {
-  it('laisse un nom court sur une seule ligne', () => {
-    expect(wrapLabel('Paul Vasseur', 16)).toEqual(['Paul Vasseur'])
-  })
-
-  it('replie un nom long aux espaces', () => {
-    expect(wrapLabel('Marie-Antoinette Delcourt', 16)).toEqual(['Marie-Antoinette', 'Delcourt'])
-  })
-
-  it('n’ampute jamais un mot plus long que la limite', () => {
-    const l = wrapLabel('Bartholomeusz Vandenberghe', 10)
-    expect(l).toEqual(['Bartholomeusz', 'Vandenberghe'])
-    expect(l.join(' ')).toBe('Bartholomeusz Vandenberghe')
-  })
-
-  it('remplit chaque ligne avant d’en ouvrir une autre', () => {
-    expect(wrapLabel('Jean Luc De La Tour', 12)).toEqual(['Jean Luc De', 'La Tour'])
-  })
-
-  it('conserve tous les mots, quel que soit le découpage', () => {
-    const nom = 'Anne Marie Josephe Chauvin Roussel'
-    expect(wrapLabel(nom, 14).join(' ')).toBe(nom)
-  })
-
-  it('ne rend aucune ligne pour un nom vide', () => {
-    expect(wrapLabel('', 16)).toEqual([])
-    expect(wrapLabel(null, 16)).toEqual([])
   })
 })

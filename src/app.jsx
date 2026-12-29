@@ -1,73 +1,76 @@
 import { Component } from 'preact'
 import * as db from './db.js'
 import { seedPeople, seedEvents, seedPlaces } from './seed.js'
-import { EVENT_TYPES, fmt, life, slug, linkingRoles, eventLinks } from './util.js'
+import { slug, eventLinks, life, dateLongue, de } from './util.js'
 import * as M from './model.js'
-import { Header } from './components/header.jsx'
-import { Sidebar } from './components/sidebar.jsx'
-import { PersonView } from './components/person.jsx'
-import { EventView } from './components/event.jsx'
-import { PlaceView } from './components/place.jsx'
-import { TreeView } from './components/treeview.jsx'
-import { CoherenceView } from './components/coherence.jsx'
-import { FriseView } from './components/frise.jsx'
-import { TreePicker } from './components/trees.jsx'
-import { Palette } from './components/palette.jsx'
-import { EventPanel } from './components/panel.jsx'
-import { PartagePanel } from './components/partage.jsx'
-import { Login } from './components/login.jsx'
-import { Cursor } from './ui/atoms.jsx'
+import * as B from './brouillon.js'
+import { layoutTree, liensArbre, empreinte } from './tree.js'
+import { familles, parActualite } from './familles.js'
+import { layoutFrise } from './frise.js'
+import { voisin } from './navigation.js'
+import { actionDe, RACCOURCIS } from './raccourcis.js'
+import { Tableau } from './components/tableau.jsx'
+import { Carte } from './components/carte.jsx'
+import { Accueil } from './components/accueil.jsx'
+import { Entete } from './components/entete.jsx'
+import { Outils } from './components/outils.jsx'
+import { Fiche } from './components/fiche.jsx'
+import { Composeur } from './components/composeur.jsx'
+import { Recherche } from './components/recherche.jsx'
+import { Frise } from './components/frise.jsx'
+import { Aide } from './components/aide.jsx'
+
+const HISTORIQUE_MAX = 100
+const DELAI_APERCU = 120
+const CONTENU = ['people', 'events', 'places']
+const contenu = (s) => Object.fromEntries(CONTENU.map(k => [k, s[k]]))
+
+// Ne recalcule que si l'un des arguments a changé d'identité.
+const memo = (f) => {
+  let cle = [], val
+  return (...args) => {
+    if (args.length !== cle.length || args.some((a, i) => a !== cle[i])) { val = f(...args); cle = args }
+    return val
+  }
+}
 
 export class App extends Component {
-  constructor() {
-    super()
-    this.state = {
-      loading: true, session: null,
-      theme: localStorage.getItem('lignage-theme') || 'dark',
-      trees: [], tree: null, membres: [], membresArbre: [], partageOpen: false, partageErreur: null,
-      view: 'dossier', sel: { kind: 'person', id: null },
-      query: '', tri: localStorage.getItem('lignage-tri') || 'naissance',
-      profondeur: +(localStorage.getItem('lignage-profondeur') || 1),
-      modeArbre: localStorage.getItem('lignage-mode-arbre') || 'hierarchie',
-      paletteOpen: false, pq: '', pIdx: 0,
-      panelOpen: false, draft: null, hover: null,
-      editing: null, editVal: '', confirmDel: null,
-      roleOpen: null, roleQ: '',
-      people: [], events: [], places: []
-    }
+  state = {
+    loading: true, loadError: null, saveError: null,
+    theme: localStorage.getItem('lignage-tableau') || 'blanc',
+    trees: [], tree: null, people: [], events: [], places: [],
+    sel: null,          // { kind: 'person' | 'event' | 'place', id }
+    brouillon: null,    // événement en cours de saisie
+    apercu: null,       // le même, tel que le tableau le dessine : un peu en retard
+    calque: null,       // 'recherche' | 'aide' | 'incoherences'
+    frise: false, carte: false, famille: null, edition: null, message: null,
+    pointage: null      // lieu que l'on est en train de montrer sur la carte
   }
+  passe = []
+  futur = []
 
-  async componentDidMount() {
+  componentDidMount() {
     window.addEventListener('keydown', this.onKey)
-    if (db.mode !== 'supabase') return this.initTrees()
-
-    // getSession() attend la fin de l'initialisation, y compris la lecture du
-    // jeton laissé dans l'URL au retour de Google.
-    const session = await db.getSession()
-    this.userId = session?.user?.id || null
-    // onAuthChange rejoue la session courante dès l'abonnement : on ne réagit
-    // qu'à un vrai changement de compte, sinon l'arbre serait chargé deux fois.
-    db.onAuthChange((s) => {
-      const uid = s?.user?.id || null
-      if (uid === this.userId) return
-      this.userId = uid
-      this.setState({ session: s })
-      if (s) this.initTrees()
-      else this.setState({ tree: null, trees: [], people: [], events: [], places: [], loading: false })
-    })
-    this.setState({ session })
-    if (session) this.initTrees()
-    else this.setState({ loading: false })
+    this.initTrees()
   }
-
   componentWillUnmount() { window.removeEventListener('keydown', this.onKey) }
+
+  // Redessiner l'arbre à chaque lettre ferait attendre le clavier : l'aperçu ne
+  // suit que lorsque la frappe marque une pause.
+  componentDidUpdate(_, avant) {
+    const { brouillon } = this.state
+    if (brouillon === avant.brouillon) return
+    clearTimeout(this._apercu)
+    if (!brouillon) return this.setState({ apercu: null })
+    this._apercu = setTimeout(() => this.setState({ apercu: brouillon }), avant.brouillon ? DELAI_APERCU : 0)
+  }
 
   // ---- arbres ----
 
   async initTrees() {
     try {
-      const { trees, membres } = await db.listTrees()
-      this.setState({ membres, loadError: null })
+      const trees = await db.listTrees()
+      this.setState({ loadError: null })
       const last = trees.find(t => t.id === db.getLastTree())
       if (last) this.openTree(last, trees)
       else this.setState({ trees, loading: false })
@@ -80,327 +83,341 @@ export class App extends Component {
   async openTree(tree, trees) {
     db.setTree(tree.id)
     db.rememberTree(tree.id)
+    this.passe = []
+    this.futur = []
     this.setState({ tree, trees: trees || this.state.trees, loading: true })
     try {
       const { people, events, places } = await db.loadAll()
-      const sel = { kind: 'person', id: (people[0] || {}).id }
-      this.setState({ people, events, places, sel, view: 'dossier', loading: false, loadError: null })
+      this.setState({ people, events, places, sel: null, brouillon: null, calque: null, famille: null, pointage: null, loading: false, loadError: null, saveError: null })
     } catch (err) {
       console.error('[lignage] chargement impossible', err)
-      this.setState({ loading: false, loadError: String(err.message || err) })
+      // Retour à l'accueil : laisser l'arbre ouvert et vide inviterait à saisir
+      // par-dessus des données qui n'ont simplement pas pu être lues.
+      db.setTree(null)
+      this.setState({ tree: null, loading: false, loadError: String(err.message || err) })
     }
   }
 
   closeTree() {
     db.forgetLastTree()
     db.setTree(null)
-    this.setState({ tree: null, people: [], events: [], places: [], paletteOpen: false, panelOpen: false, confirmDel: null })
+    this.setState({ tree: null, people: [], events: [], places: [], sel: null, brouillon: null, calque: null, frise: false, carte: false, famille: null, pointage: null })
   }
 
   async createTree(name) {
-    const tree = await db.createTree({ id: slug(name), name: name.trim() })
-    this.openTree(tree, this.state.trees.concat([tree]))
-  }
-
-  // ---- droits ----
-  // L'interface masque ce qui est interdit ; c'est la RLS qui l'empêche
-  // réellement (cf. supabase/schema.sql).
-  role(tree = this.state.tree) {
-    return M.roleSurArbre(tree, this.state.membres, this.state.session?.user)
-  }
-  peutEditer() { return M.peutEditer(this.role()) }
-  peutPartager() { return M.peutPartager(this.role()) }
-
-  async chargerMembres() {
-    if (!this.state.tree) return
     try {
-      this.setState({ membresArbre: await db.listMembers(this.state.tree.id) })
+      const tree = await db.createTree({ id: slug(name), name: name.trim() })
+      this.openTree(tree, this.state.trees.concat([tree]))
     } catch (err) {
-      this.setState({ partageErreur: String(err.message || err) })
-    }
-  }
-
-  async partager(email, role) {
-    try {
-      await db.shareTree(this.state.tree.id, email, role)
-      this.setState({ partageErreur: null })
-      await this.chargerMembres()
-    } catch (err) {
-      this.setState({ partageErreur: String(err.message || err) })
-    }
-  }
-
-  async retirerPartage(email) {
-    try {
-      await db.unshareTree(this.state.tree.id, email)
-      await this.chargerMembres()
-    } catch (err) {
-      this.setState({ partageErreur: String(err.message || err) })
+      this.setState({ loadError: String(err.message || err) })
     }
   }
 
   async deleteTree(id) {
-    await db.deleteTree(id)
+    try {
+      await db.deleteTree(id)
+    } catch (err) {
+      return this.setState({ loadError: String(err.message || err) })
+    }
     if (db.getLastTree() === id) db.forgetLastTree()
     this.setState(s => ({ trees: s.trees.filter(t => t.id !== id) }))
+  }
+
+  // ---- lecture ----
+
+  P(id) { return this.vu().people.find(p => p.id === id) }
+  L(id) { return this.state.places.find(p => p.id === id) }
+  E(id) { return this.state.events.find(e => e.id === id) }
+
+  _vitals = memo((events) => M.vitalsIndex(events))
+  vitals() { return this._vitals(this.state.events) }
+  dated(p) { return M.datedPerson(p, this.vitals()) }
+
+  // Le contrôle parcourt tout l'arbre : il n'a pas à tourner à chaque frappe.
+  _anomalies = memo((people, events) => M.anomalies({ people, events }, { eventLinks })
+    .sort((a, b) => (a.gravite === 'erreur' ? 0 : 1) - (b.gravite === 'erreur' ? 0 : 1)))
+  _doutes = memo((people, events, places) => M.doutes({ people, events, places }))
+  doutes() { const s = this.state; return this._doutes(s.people, s.events, s.places) }
+  _parActualite = memo(parActualite)
+  famillesParActualite() { const d = this.disposition(); return this._parActualite(d.familles.liste, d.vitals) }
+  _frise = memo((people, events, vitals) => layoutFrise(people, events, { vitals }))
+  planFrise() { return this._frise(this.state.people, this.state.events, this.vitals()) }
+  // Par personne et par événement, pour que le tableau n'ait pas à les chercher.
+  _erreurs = memo((liste) => { const m = new Map(); for (const a of liste) if (a.personId && !m.has(a.personId)) m.set(a.personId, a); return m })
+  erreurs() { return this._erreurs(this.anomalies()) }
+  _douteux = memo((liste) => new Map(liste.filter(d => d.kind === 'event').map(d => [d.id, d.texte])))
+  doutesEvenements() { return this._douteux(this.doutes()) }
+  anomalies() { return this._anomalies(this.state.people, this.state.events) }
+
+  // Ce que montre le tableau : l'arbre tel qu'il serait une fois le brouillon
+  // enregistré, dès que celui-ci tient debout.
+  _vu = memo((people, events, places, b) => {
+    const etat = { people, events, places }
+    return b && !B.obstacle(b) ? B.appliquer(etat, b) : etat
+  })
+  vu() { const s = this.state; return this._vu(s.people, s.events, s.places, s.brouillon ? s.apercu : null) }
+
+  // Le placement est le calcul le plus lourd de l'application : on ne le refait
+  // que si son empreinte change, pas à chaque frappe dans une note.
+  _disposition = memo((people, events) => {
+    const etat = { people, events }
+    const v = M.vitalsIndex(events)
+    const cle = empreinte(people, events, v)
+    if (cle !== this._cle) {
+      this._cle = cle
+      this._plan = layoutTree(people.map(p => M.datedPerson(p, v)), {
+        parentsOf: (id) => M.parentsOf(etat, id),
+        childrenOf: (id) => M.childrenOf(etat, id),
+        spousesOf: (id) => M.partnersOf(etat, id)
+      })
+    }
+    const noms = cle + people.map(p => p.name).join('|')
+    if (noms !== this._noms) { this._noms = noms; this._familles = familles(etat) }
+    return { ...this._plan, vitals: v, familles: this._familles }
+  })
+  disposition() { const v = this.vu(); return this._disposition(v.people, v.events) }
+  _liens = memo((pos, events) => liensArbre(pos, events))
+  liens(pos) { return this._liens(pos, this.vu().events) }
+
+  // Ce que commandent le zoom et le cadrage : la carte si elle est ouverte.
+  surface() { return this.state.carte ? this.carte : this.tableau }
+
+  // ---- sélection ----
+
+  // `cadrer` : amener la carte à l'écran. Inutile après un clic, puisqu'on
+  // vient de la viser.
+  choisir(kind, id, { cadrer = true } = {}) {
+    this.setState({ sel: id ? { kind, id } : null, calque: null, edition: null }, () => {
+      if (id && cadrer && this.surface()) this.surface().montrerSelection()
+    })
   }
 
   // ---- clavier ----
 
   onKey = (e) => {
-    if (!this.state.tree) return
-    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
-      e.preventDefault()
-      this.setState(s => ({ paletteOpen: !s.paletteOpen, pq: '', pIdx: 0 }))
-      return
-    }
-    if (e.key === 'Escape') {
-      this.setState({ paletteOpen: false, panelOpen: false, partageOpen: false, editing: null, confirmDel: null })
-      return
-    }
-    if (this.state.paletteOpen) {
-      const n = this.results(this.state.pq).length
-      if (e.key === 'ArrowDown') { e.preventDefault(); this.setState(s => ({ pIdx: (s.pIdx + 1) % Math.max(n, 1) })) }
-      if (e.key === 'ArrowUp') { e.preventDefault(); this.setState(s => ({ pIdx: (s.pIdx - 1 + n) % Math.max(n, 1) })) }
-      if (e.key === 'Enter') { const r = this.results(this.state.pq)[this.state.pIdx]; if (r) this.run(r) }
-    }
+    const S = this.state
+    if (!S.tree || S.loading) return
+    const action = actionDe(e)
+    if (!action) return
+    const saisie = /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName) && e.target.type !== 'range'
+    // En saisie, les lettres appartiennent au champ. Les calques et le composeur
+    // gèrent leurs propres touches.
+    if (saisie && action !== 'fermer' && !(action === 'chercher' && (e.metaKey || e.ctrlKey))) return
+    if (e.key === 'Enter' && e.target.tagName === 'BUTTON' && !e.target.classList.contains('carte')) return
+    // Espace n'appartient au bouton que si l'on y est arrivé au clavier.
+    if (action === 'lecture' && (!S.carte || (e.target.tagName === 'BUTTON' && e.target.matches(':focus-visible')))) return
+    if ((S.brouillon || S.calque === 'recherche') && !['fermer', 'chercher', 'tout', 'zoomer', 'dezoomer'].includes(action)) return
+    e.preventDefault()
+    this.faire(action)
   }
 
-  // ---- accès aux données ----
-
-  P(id) { return this.state.people.find(p => p.id === id) }
-  L(id) { return this.state.places.find(p => p.id === id) }
-
-  // L'index des dates est recalculé quand le tableau d'événements change
-  // (setState en produit toujours un nouveau).
-  vitals() {
-    if (this._vitalsFor !== this.state.events) {
-      this._vitals = M.vitalsIndex(this.state.events)
-      this._vitalsFor = this.state.events
-    }
-    return this._vitals
-  }
-  dated(p) { return M.datedPerson(p, this.vitals()) }
-
-  // Recalculé seulement quand personnes ou événements changent : le contrôle
-  // parcourt tout l'arbre, il n'a pas à tourner à chaque frappe.
-  anomalies() {
-    const { people, events } = this.state
-    if (this._anoP !== people || this._anoE !== events) {
-      this._ano = M.anomalies(this.state, { eventLinks })
-      this._anoP = people
-      this._anoE = events
-    }
-    return this._ano
-  }
-  anomaliesDe(id) { return this.anomalies().filter(a => a.personId === id || a.eventId === id) }
-
-  trierPersonnes(people) { return M.trierPersonnes(people, this.state.tri, this.vitals()) }
-  setTri(tri) { localStorage.setItem('lignage-tri', tri); this.setState({ tri }) }
-  setProfondeur(d) { localStorage.setItem('lignage-profondeur', d); this.setState({ profondeur: d }) }
-  setModeArbre(m) { localStorage.setItem('lignage-mode-arbre', m); this.setState({ modeArbre: m, hover: null }) }
-
-  evOf(id) { return M.eventsOf(this.state, id) }
-  roleIn(e, id) { const f = e.parts.find(x => x[0] === id); return f ? f[1] : '' }
-  parents(id) { return M.parentsOf(this.state, id) }
-  children(id) { return M.childrenOf(this.state, id) }
-  partners(id) { return M.partnersOf(this.state, id) }
-  completude(p) { return M.completude(this.state, p, this.vitals()) }
-  siblings(id) { return M.siblingsOf(this.state, id) }
-  names(ids) { return ids.length ? ids.map(i => (this.P(i) || {}).name).join(', ') : '—' }
-
-  // ---- navigation ----
-
-  select(kind, id) { this.setState({ sel: { kind, id }, view: 'dossier', paletteOpen: false, editing: null }) }
-  toggleTheme() {
-    this.setState(s => {
-      const theme = s.theme === 'dark' ? 'light' : 'dark'
-      localStorage.setItem('lignage-theme', theme)
-      return { theme }
-    })
-  }
-
-  // ---- palette ----
-
-  results(q) {
-    const out = []
-    const cmds = [
-      { kind: 'commande', label: 'basculer le thème', act: () => { this.toggleTheme(); this.setState({ paletteOpen: false }) } },
-      { kind: 'commande', label: "ouvrir l'arbre", act: () => this.setState({ view: 'tree', paletteOpen: false }) },
-      { kind: 'commande', label: 'contrôler la cohérence', act: () => this.setState({ view: 'coherence', paletteOpen: false }) },
-      { kind: 'commande', label: 'ouvrir la frise', act: () => this.setState({ view: 'frise', paletteOpen: false }) },
-      ...(this.peutEditer() ? [{ kind: 'commande', label: 'nouvel événement', act: () => this.openDraft() }] : []),
-      ...(this.peutPartager() && db.mode === 'supabase'
-        ? [{ kind: 'commande', label: 'partager cet arbre', act: () => { this.setState({ partageOpen: true, paletteOpen: false }); this.chargerMembres() } }]
-        : []),
-      { kind: 'commande', label: "changer d'arbre", act: () => this.closeTree() }
-    ]
-    const m = (t) => !q || (t || '').toLowerCase().includes(q.toLowerCase())
-    this.state.people.forEach(p => { if (m(p.name)) out.push({ kind: 'personne', label: p.name, sub: life(this.dated(p)), act: () => this.select('person', p.id) }) })
-    this.state.events.forEach(e => { if (m(e.title) || m(e.type)) out.push({ kind: 'événement', label: e.title, sub: fmt(e.date), act: () => this.select('event', e.id) }) })
-    this.state.places.forEach(p => { if (m(p.name)) out.push({ kind: 'lieu', label: p.name, sub: p.region, act: () => this.select('place', p.id) }) })
-    cmds.forEach(c => { if (m(c.label)) out.push({ kind: c.kind, label: c.label, sub: '↵', act: c.act }) })
-    const qq = (q || '').trim()
-    if (qq && this.peutEditer() && !this.state.people.some(p => p.name.toLowerCase() === qq.toLowerCase())) {
-      out.push({ kind: 'créer', label: 'créer la personne « ' + qq + ' »', sub: 'nouvelle fiche', act: () => { const id = this.createPerson(qq); this.select('person', id) } })
-    }
-    return out.slice(0, 40)
-  }
-  run(r) { r.act() }
-
-  // ---- mutations (optimistes : état local d'abord, persistance ensuite) ----
-
-  persistLocal() { db.saveSnapshot(this.state) }
-
-  createPerson(name) {
-    const p = { id: slug(name), name: name.trim(), sex: null, birth: null, bp: null, death: null, dp: null, job: null }
-    this.setState(s => ({ people: s.people.concat([p]) }), () => this.persistLocal())
-    db.upsertPerson(p)
-    return p.id
-  }
-  createPlace(name) {
-    const pl = { id: slug(name), name: name.trim(), region: 'à compléter' }
-    this.setState(s => ({ places: s.places.concat([pl]) }), () => this.persistLocal())
-    db.upsertPlace(pl)
-    return pl.id
-  }
-  // `slot` identifie l'endroit édité (le titre et la ligne « nom complet »
-  // modifient le même champ depuis deux endroits distincts).
-  startEdit(slot, value) { this.setState({ editing: slot, editVal: value || '' }) }
-  cancelEdit() { this.setState({ editing: null, editVal: '' }) }
-
-  commitEdit(id, field) {
-    // Déjà annulé (échap) ou déjà validé : rien à faire.
-    if (!this.state.editing) return
-    const value = this.state.editVal.trim()
-    // Un nom vide laisserait une fiche sans identité et introuvable : on annule.
-    if (field === 'name' && !value) return this.cancelEdit()
-    this.setState(s => ({
-      editing: null, editVal: '',
-      people: s.people.map(x => x.id === id ? { ...x, [field]: value } : x)
-    }), () => {
-      this.persistLocal()
-      db.upsertPerson(this.P(id))
-    })
-  }
-  delEvent(id) {
-    this.setState(s => ({ events: s.events.filter(e => e.id !== id) }), () => this.persistLocal())
-    db.deleteEventRemote(id)
-  }
-  delPerson(id) {
-    this.setState(s => {
-      const { people, events } = M.detachPerson(s, id)
-      const sel = s.sel.kind === 'person' && s.sel.id === id
-        ? { kind: 'person', id: (people[0] || {}).id }
-        : s.sel
-      return { people, events, sel, confirmDel: null }
-    }, () => this.persistLocal())
-    db.deletePersonRemote(id)
-  }
-
-  // ---- brouillon d'événement ----
-
-  // Sans `eventId`, on ouvre un brouillon vierge ; avec, on rouvre l'événement
-  // existant pour le corriger (le lieu circule sous forme de nom, comme dans
-  // le champ de saisie — la conversion en identifiant se fait à l'engistrement).
-  openDraft(eventId) {
-    const ev = eventId ? this.state.events.find(e => e.id === eventId) : null
-    const draft = ev
-      ? {
-        id: ev.id, type: ev.type, date: ev.date || '',
-        place: (this.L(ev.place) || {}).name || '',
-        title: ev.title || '', note: ev.note || '', source: ev.source,
-        pq: '', parts: ev.parts.map(p => [p[0], p[1]])
+  // Toutes les commandes de l'application passent ici, qu'elles viennent d'une
+  // touche, de la barre d'outils ou de la recherche.
+  faire(action) {
+    const S = this.state
+    const selP = S.sel && S.sel.kind === 'person' ? S.sel.id : null
+    const basculer = (c) => this.setState({ calque: S.calque === c ? null : c })
+    switch (action) {
+      case 'naissance': case 'mariage': case 'décès': return this.ouvrirBrouillon(action)
+      case 'enfant': case 'parents':
+        return selP ? this.ouvrirBrouillon(action) : this.dire('Sélectionne d’abord une personne.')
+      case 'haut': case 'bas': case 'gauche': case 'droite': {
+        // Sur la carte, gauche et droite remontent et descendent le temps.
+        if (S.carte && (action === 'gauche' || action === 'droite')) return this.carte.pas(action === 'droite' ? 1 : -1)
+        if (S.carte && !selP) return
+        const { pos } = this.disposition()
+        const id = selP ? voisin(S, pos, selP, action, this._venu) : this.tableau.carteAuCentre()
+        if (!id) return
+        // ↑ puis ↓ ramène d'où l'on vient, et pas chez un frère.
+        this._venu = selP
+        this.choisir('person', id)
+        return
       }
-      : {
-        id: null, type: '', date: '', place: '', title: '', note: '', source: null, pq: '',
-        parts: this.state.sel.kind === 'person' && this.state.sel.id ? [[this.state.sel.id, 'sujet']] : []
-      }
-    this.setState({ panelOpen: true, paletteOpen: false, draft })
-  }
-  setDraft(k, v) { this.setState(s => ({ draft: { ...s.draft, [k]: v } })) }
-
-  // Attribue le premier rôle « utile » encore libre pour le type courant
-  // (naissance → enfant, puis père, puis mère), au lieu d'un « sujet » qui ne
-  // relierait rien.
-  addDraftPart(id) {
-    this.setState(s => {
-      const taken = new Set(s.draft.parts.map(p => p[1]))
-      const free = linkingRoles(s.draft.type).find(r => !taken.has(r))
-      return { draft: { ...s.draft, parts: s.draft.parts.concat([[id, free || 'témoin']]), pq: '' } }
-    })
-  }
-
-  // Changer de type change le vocabulaire des rôles : on ne réattribue que
-  // ceux qui n'ont plus de sens, pour ne pas écraser un choix délibéré.
-  setDraftType(type) {
-    this.setState(s => {
-      const valid = linkingRoles(type)
-      const taken = new Set(s.draft.parts.map(p => p[1]).filter(r => valid.includes(r)))
-      const parts = s.draft.parts.map(([id, role]) => {
-        if (valid.includes(role)) return [id, role]
-        const free = valid.find(r => !taken.has(r))
-        if (free) taken.add(free)
-        return [id, free || 'témoin']
-      })
-      return { draft: { ...s.draft, type, parts } }
-    })
-  }
-  saveDraft() {
-    const d = this.state.draft
-    if (!d || !d.parts.length) return
-    const t = (d.type || '').trim().toLowerCase()
-    if (EVENT_TYPES.indexOf(t) < 0) return
-    let pl = this.state.places.find(p => p.name.toLowerCase() === (d.place || '').toLowerCase())
-    if (!pl && d.place && d.place.trim()) pl = { id: this.createPlace(d.place) }
-    const ev = {
-      id: d.id || ('u' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6)),
-      type: t, date: d.date || '', place: pl ? pl.id : null,
-      parts: d.parts, title: d.title || t, note: d.note, source: d.source || 'saisie manuelle'
+      case 'chercher': return basculer('recherche')
+      case 'aide': return basculer('aide')
+      case 'incoherences': return basculer('incoherences')
+      case 'frise': return this.setState({ frise: !S.frise, carte: false, pointage: null })
+      case 'carte': return this.setState({ carte: !S.carte, frise: false, pointage: null })
+      case 'lecture': return this.carte && this.carte.basculerLecture()
+      case 'theme': return this.basculerTheme()
+      case 'tout': return this.surface().toutVoir()
+      case 'selection': return this.surface().zoomerSelection()
+      case 'zoomer': return this.surface().zoomer(1.3)
+      case 'dezoomer': return this.surface().zoomer(1 / 1.3)
+      case 'modifier':
+        if (S.sel && S.sel.kind === 'event') return this.rouvrir(S.sel.id)
+        return S.sel && this.setState({ edition: 'name' })
+      case 'douter': return S.sel ? this.setState({ edition: 'doute' }) : this.dire('Sélectionne d’abord une carte ou un trait.')
+      case 'supprimer': return this.supprimerSelection()
+      case 'annuler': return this.annuler()
+      case 'retablir': return this.retablir()
+      case 'fermer':
+        if (S.calque) return this.setState({ calque: null })
+        if (S.pointage) return this.setState({ pointage: null })
+        if (S.brouillon) return this.setState({ brouillon: null, message: null })
+        if (S.edition) return this.setState({ edition: null })
+        if (S.sel) return this.setState({ sel: null })
+        if (S.famille) return this.setState({ famille: null })
+        return this.setState({ frise: false, carte: false })
     }
-    this.setState(s => ({ events: M.upsertEvent(s.events, ev), panelOpen: false, draft: null }), () => this.persistLocal())
-    if (d.id) db.updateEvent(ev)
-    else db.insertEvent(ev)
+  }
+
+  basculerTheme() {
+    const theme = this.state.theme === 'blanc' ? 'noir' : 'blanc'
+    localStorage.setItem('lignage-tableau', theme)
+    this.setState({ theme })
+  }
+
+  dire(texte, annulable = false) {
+    clearTimeout(this._minuterie)
+    this.setState({ message: { texte, annulable } })
+    this._minuterie = setTimeout(() => this.setState({ message: null }), annulable ? 7000 : 3500)
+  }
+
+  // ---- modifications ----
+  // Optimistes : l'écran d'abord, le disque ensuite. Toutes passent par
+  // `modifier`, ce qui les rend annulables.
+
+  modifier(suite, reste = {}) {
+    this.passe = this.passe.concat([contenu(this.state)]).slice(-HISTORIQUE_MAX)
+    this.futur = []
+    this.setState({ ...suite, ...reste }, () => this.persist())
+  }
+
+  voyager(de_, vers) {
+    if (!de_.length) return false
+    vers.push(contenu(this.state))
+    const etat = de_.pop()
+    const { sel } = this.state
+    const existe = sel && { person: etat.people, event: etat.events, place: etat.places }[sel.kind].some(x => x.id === sel.id)
+    this.setState({ ...etat, sel: existe ? sel : null, message: null, edition: null }, () => this.persist())
+    return true
+  }
+  annuler() { if (!this.voyager(this.passe, this.futur)) this.dire('Rien à annuler.') }
+  retablir() { if (!this.voyager(this.futur, this.passe)) this.dire('Rien à rétablir.') }
+
+  // Un échec s'affiche en haut du tableau : l'écran montre déjà la modification,
+  // rien d'autre ne dirait qu'elle n'est pas sur le disque.
+  persist() {
+    db.saveSnapshot(this.state).then(
+      () => { if (this.state.saveError) this.setState({ saveError: null }) },
+      (err) => {
+        console.error('[lignage] enregistrement impossible', err)
+        this.setState({ saveError: String(err.message || err) })
+      }
+    )
+  }
+
+  // Corrige un champ d'une personne ou d'un lieu.
+  corriger(kind, id, champ, valeur) {
+    const v = valeur.trim()
+    const cle = { person: 'people', event: 'events', place: 'places' }[kind]
+    const x = this.state[cle].find(y => y.id === id)
+    // Un nom vide laisserait une fiche introuvable : on renonce.
+    if (!x || (champ === 'name' && !v) || v === (x[champ] || '')) return this.setState({ edition: null })
+    this.modifier({ [cle]: this.state[cle].map(y => y.id === id ? { ...y, [champ]: v || null } : y) }, { edition: null })
+  }
+
+  // Place un lieu sur la carte. La région n'est proposée que si elle manque.
+  situerLieu(id, { lat, lon, region, pays = null }) {
+    const l = this.L(id)
+    const muette = !l.region || l.region === 'à compléter'
+    this.modifier({
+      places: this.state.places.map(x => x.id === id ? { ...x, lat, lon, pays, region: muette && region ? region : x.region } : x)
+    }, { pointage: null })
+    this.dire(`${l.name} est sur la carte.`, true)
+  }
+
+  supprimerSelection() {
+    const { sel } = this.state
+    if (!sel) return
+    if (sel.kind === 'person') {
+      const p = this.P(sel.id)
+      this.modifier(M.detachPerson(this.state, sel.id), { sel: null })
+      this.dire(`${p.name} a quitté l’arbre.`, true)
+    } else if (sel.kind === 'event') {
+      const e = this.E(sel.id)
+      this.modifier({ events: this.state.events.filter(x => x.id !== sel.id) }, { sel: null })
+      this.dire(`« ${e.title} » est supprimé.`, true)
+    } else {
+      const l = this.L(sel.id)
+      if (this.state.events.some(e => e.place === sel.id)) return this.dire('Des événements ont eu lieu ici : ce lieu ne peut pas être supprimé.')
+      this.modifier({ places: this.state.places.filter(x => x.id !== sel.id) }, { sel: null })
+      this.dire(`${l.name} est supprimé.`, true)
+    }
+  }
+
+  // ---- brouillon ----
+
+  ouvrirBrouillon(intention, nom) {
+    const { sel } = this.state
+    let b = B.preparer(this.state, intention, sel && sel.kind === 'person' ? sel.id : null)
+    if (nom) b = { ...B.preparer(this.state, intention, null), focus: 'date', places: { ...b.places, enfant: B.personneNouvelle(nom), père: null, mère: null } }
+    this.setState({ brouillon: b, calque: null, edition: null })
+  }
+  rouvrir(eventId) {
+    this.setState({ brouillon: { ...B.brouillonDepuis(this.state, this.E(eventId)), focus: 'date' }, calque: null })
+  }
+  ecrireBrouillon(f) { this.setState(s => ({ brouillon: s.brouillon && f(s.brouillon) })) }
+
+  enregistrerBrouillon() {
+    const b = this.state.brouillon
+    const o = B.obstacle(b)
+    if (o) return this.dire(o)
+    const p = b.places.enfant || b.places['défunt'] || b.places['époux']
+    this.modifier(B.appliquer(contenu(this.state), b), { brouillon: null, sel: p ? { kind: 'person', id: p.id } : { kind: 'event', id: b.id } })
+    this.dire(b.existe ? 'Événement mis à jour.' : `${B.titreAuto(b)} : c’est sur le tableau.`, true)
+    setTimeout(() => this.surface() && this.surface().montrerSelection(), 0)
   }
 
   importSeed() {
-    this.setState({ people: seedPeople, events: seedEvents, places: seedPlaces, sel: { kind: 'person', id: seedPeople[0].id } }, () => this.persistLocal())
-    db.seedRemote()
+    this.modifier({ people: seedPeople, events: seedEvents, places: seedPlaces })
+    setTimeout(() => this.surface().toutVoir(), 0)
+  }
+
+  // ---- recherche ----
+
+  resultats(q) {
+    const t = q.trim()
+    const norm = (x) => (x || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+    const va = (...xs) => !t || norm(t).split(/\s+/).every(mot => xs.some(x => norm(x).includes(mot)))
+    const S = this.state
+    const out = []
+    M.trierPersonnes(S.people, 'naissance', this.vitals()).forEach(p => {
+      if (va(p.name, p.job)) out.push({ genre: 'Personnes', cle: p.id, texte: p.name, detail: life(this.dated(p)), couleur: this.disposition().familles.couleurDe[p.id], faire: () => this.choisir('person', p.id) })
+    })
+    if (t) {
+      S.events.forEach(e => { if (va(e.title, e.type, (this.L(e.place) || {}).name)) out.push({ genre: 'Événements', cle: e.id, texte: e.title, detail: dateLongue(e.date), signe: e.type, faire: () => this.choisir('event', e.id) }) })
+      S.places.forEach(l => { if (va(l.name, l.region)) out.push({ genre: 'Lieux', cle: l.id, texte: l.name, detail: `${S.events.filter(e => e.place === l.id).length} événements`, faire: () => this.choisir('place', l.id) }) })
+      for (const [action, r] of Object.entries(RACCOURCIS)) {
+        if (!['chercher', 'fermer', 'haut', 'bas', 'gauche', 'droite'].includes(action) && va(r.texte)) out.push({ genre: 'Commandes', cle: action, texte: r.texte, touche: r.affiche, faire: () => { this.setState({ calque: null }, () => this.faire(action)) } })
+      }
+      if (va('changer d’arbre')) out.push({ genre: 'Commandes', cle: 'arbres', texte: 'Changer d’arbre', faire: () => this.closeTree() })
+      if (!S.people.some(p => norm(p.name) === norm(t))) out.push({ genre: 'Ajouter', cle: '+', texte: `Naissance ${de(t)}`, signe: 'naissance', faire: () => this.ouvrirBrouillon('naissance', t) })
+    }
+    return out
   }
 
   render() {
     const S = this.state
-    if (S.loading) {
-      return (
-        <div data-theme={S.theme} style="min-height:100vh;background:var(--bg);color:var(--sub);font-family:'JetBrains Mono',monospace;font-size:13px;display:flex;align-items:center;justify-content:center">
-          <span>chargement<Cursor /></span>
-        </div>
-      )
-    }
-    if (db.mode === 'supabase' && !S.session) return <Login app={this} />
-    if (!S.tree) return <TreePicker app={this} />
-
-    const view = S.view === 'coherence' ? <CoherenceView app={this} />
-      : S.view === 'frise' ? <FriseView app={this} />
-      : S.view === 'tree' ? <TreeView app={this} />
-      : S.sel.kind === 'event' ? <EventView app={this} />
-      : S.sel.kind === 'place' ? <PlaceView app={this} />
-      : <PersonView app={this} />
-
+    if (S.loading) return <div class="app" data-tableau={S.theme} />
+    if (!S.tree) return <Accueil app={this} />
     return (
-      <div data-theme={S.theme} style="min-height:100vh;background:var(--bg);color:var(--text);font-family:'JetBrains Mono','SFMono-Regular',monospace;font-size:13px;line-height:1.5;display:grid;grid-template-rows:auto 1fr">
-        <Header app={this} />
-        <div style="display:grid;grid-template-columns:250px 1fr;height:calc(100vh - 52px);overflow:hidden">
-          <Sidebar app={this} />
-          <main style="overflow-y:auto">
-            {S.loadError
-              ? <div style="padding:26px 32px;color:var(--err);font-size:12px">erreur de chargement · {S.loadError}</div>
-              : view}
-          </main>
-        </div>
-        {S.paletteOpen && <Palette app={this} />}
-        {S.panelOpen && S.draft && <EventPanel app={this} />}
-        {S.partageOpen && <PartagePanel app={this} />}
+      <div class="app" data-tableau={S.theme} data-frise={S.frise ? '1' : null} data-carte={S.carte ? '1' : null}>
+        <Tableau app={this} ref={(t) => { this.tableau = t }} />
+        {S.carte && <Carte app={this} ref={(c) => { this.carte = c }} />}
+        <Entete app={this} />
+        {S.sel && !S.brouillon && <Fiche app={this} key={S.sel.kind + S.sel.id} />}
+        {S.brouillon ? <Composeur app={this} key={S.brouillon.id} /> : <Outils app={this} />}
+        {S.frise && <Frise app={this} />}
+        {S.message && (
+          <div class="message" role="status">
+            <span>{S.message.texte}</span>
+            {S.message.annulable && <button class="lien" onClick={() => this.annuler()}>Annuler <kbd>⌘Z</kbd></button>}
+          </div>
+        )}
+        {S.calque === 'recherche' && <Recherche app={this} />}
+        {S.calque === 'aide' && <Aide app={this} />}
       </div>
     )
   }

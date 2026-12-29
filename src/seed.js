@@ -1,5 +1,5 @@
-// Données de démonstration (famille Vasseur) — utilisées en mode local
-// et proposées comme jeu d'essai après une première connexion Supabase.
+// Données de démonstration (famille Vasseur) — proposées comme jeu d'essai dans
+// un arbre encore vide.
 
 const P = (id, name, sex, birth, bp, death, dp, job) => ({ id, name, sex, birth, bp, death, dp, job })
 const E = (id, type, date, place, parts, title, note, source) => ({ id, type, date, place, parts, title, note, source })
@@ -20,12 +20,12 @@ export const seedPeople = [
 ]
 
 export const seedPlaces = [
-  { id: 'amiens', name: 'Amiens', region: 'Somme · France' },
-  { id: 'verdun', name: 'Verdun', region: 'Meuse · France' },
-  { id: 'paris', name: 'Paris 11ᵉ', region: 'Île-de-France · France' },
-  { id: 'lyon', name: 'Lyon', region: 'Rhône · France' },
-  { id: 'casa', name: 'Casablanca', region: 'Maroc' },
-  { id: 'nantes', name: 'Nantes', region: 'Loire-Atlantique · France' }
+  { id: 'amiens', name: 'Amiens', region: 'Somme · France', pays: 'FR', lat: 49.9004, lon: 2.2901 },
+  { id: 'verdun', name: 'Verdun', region: 'Meuse · France', pays: 'FR', lat: 49.1595, lon: 5.3829 },
+  { id: 'paris', name: 'Paris 11ᵉ', region: 'Île-de-France · France', pays: 'FR', lat: 48.8534, lon: 2.3488 },
+  { id: 'lyon', name: 'Lyon', region: 'Rhône · France', pays: 'FR', lat: 45.7485, lon: 4.8467 },
+  { id: 'casa', name: 'Casablanca', region: 'Maroc', pays: 'MA', lat: 33.5883, lon: -7.6114 },
+  { id: 'nantes', name: 'Nantes', region: 'Loire-Atlantique · France', pays: 'FR', lat: 47.2173, lon: -1.5534 }
 ]
 
 const first = (id) => {

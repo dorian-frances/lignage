@@ -2,6 +2,8 @@
 // ni DOM — les positions sont rendues en années décimales, la vue se charge
 // seule de les convertir en pixels ou en pourcentages.
 
+import { eventsOf } from './model.js'
+
 // Une date partielle est ramenée au début de sa période : « 1917 » vaut 1917.0,
 // « 1917-07 » vaut 1917.5. Approximer vers le bas est sans conséquence à
 // l'échelle d'une frise, et évite de prétendre une précision qu'on n'a pas.
@@ -42,8 +44,8 @@ export function layoutFrise(people, events, { vitals = {}, now = new Date() } = 
     if (naissance == null) { sansDate.push({ id: p.id, name: p.name }); continue }
 
     const deces = anneeDecimale(v.death || p.death)
-    const evenements = events
-      .filter(e => e.parts.some(x => x[0] === p.id) && e.date)
+    const evenements = eventsOf({ events }, p.id)
+      .filter(e => e.date)
       .map(e => ({ id: e.id, annee: anneeDecimale(e.date), date: e.date, type: e.type, title: e.title }))
       .filter(e => e.annee != null)
       .sort((a, b) => a.annee - b.annee)

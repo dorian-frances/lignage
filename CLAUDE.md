@@ -8,7 +8,8 @@ Le code, les commentaires, l'interface et les messages de commit sont en **fran�
 
 ```bash
 pnpm install
-pnpm dev                              # serveur Vite sur :5173
+pnpm start                            # construit puis sert sur :5173 — l'usage quotidien
+pnpm dev                              # serveur Vite sur :5173, pour développer
 pnpm build                            # bundle de production dans dist/
 pnpm test                             # suite complète (vitest)
 pnpm test:watch                       # en continu
@@ -31,17 +32,9 @@ au clavier ; relever la console et une capture d'écran. Décrire ce qui a été
 dans la réponse, pas seulement « les tests passent ». Ne jamais demander à
 l'utilisateur de vérifier à sa place.
 
-Sans variable Supabase, l'app démarre en mode local — mais un arbre qu'on y crée est
-**vide** : `seedRemote()` ne peuple que Supabase. Pour disposer du jeu de
-démonstration (famille Vasseur, 12 personnes / 32 événements), exécuter ceci dans la
-page, puis recharger :
-
-```js
-const s = await import('/src/seed.js')  // Vite sert le module en dev
-localStorage.setItem('lignage-trees', JSON.stringify([{ id: 'demo', name: 'famille vasseur', created_at: '2020-01-01T00:00:00.000Z' }]))
-localStorage.setItem('lignage-tree-demo', JSON.stringify({ people: s.seedPeople, events: s.seedEvents, places: s.seedPlaces }))
-localStorage.setItem('lignage-last-tree', 'demo')
-```
+**Ne jamais essayer l'app sur le vrai arbre de l'utilisateur** : tout ce qu'on y saisit
+s'écrit aussitôt dans `data/`. Depuis l'accueil (cliquer le nom de l'arbre), créer un arbre d'essai, cliquer
+« Essayer avec la famille Vasseur » (12 personnes / 32 événements), puis supprimer cet arbre une fois l'essai terminé.
 
 **2. Une règle métier énoncée par l'utilisateur finit dans un test.** Tout retour qui
 décrit un comportement attendu — et non une simple préférence visuelle — est une règle
@@ -74,64 +67,148 @@ inerte.
 Une `naissance` dont les participants portent tous le rôle `sujet` est parfaitement
 valide côté données, mais ne relie **personne**. D'où :
 
-- `defaultRole(type, i)` attribue automatiquement `enfant` → `père` → `mère` (ou
-  `époux` → `épouse`) selon le type et l'ordre d'ajout ;
-- `eventLinks(type, roles)` dit si un événement rejoindra l'arbre ; l'interface le
-  signale avant enregistrement et marque les événements fautifs dans la barre latérale ;
+- `PLACES` (`src/util.js`) donne les places de chaque type : `enfant` → `père` → `mère`,
+  `époux` → `épouse`, `défunt`. Le composeur ne propose que celles-là, toute autre
+  personne est témoin ;
+- `eventLinks(type, roles)` dit si un événement rejoindra l'arbre ; `obstacle()`
+  (`src/brouillon.js`) refuse d'enregistrer celui qui ne relierait personne ;
 - une naissance **sans parents connus est légitime** (c'est une racine) — ne pas la
   signaler comme fautive.
 
-Ajouter un type d'événement structurant impose de toucher `EVENT_TYPES` **et**
-`DEFAULT_ROLES` dans `src/util.js`, sinon les participants retombent sur `témoin`.
+Ajouter un type d'événement structurant impose de toucher `PLACES` et `REQUISES`, la
+phrase du composeur, le signe (`signes.jsx`) et `liensArbre` s'il doit se voir.
+
+On ne naît et ne meurt qu'une fois : `occuper()` rouvre l'événement existant au lieu
+d'en créer un second.
 
 ## Architecture
 
 | Module | Rôle |
 |---|---|
-| `src/model.js` | Cœur du modèle, **pur** (ni Preact ni DOM). Relations, dates déduites, `upsertEvent`, `detachPerson`. C'est le contrat que couvrent les tests. |
-| `src/util.js` | Helpers purs : formatage, `age`, `maskDate`, rôles par défaut, surbrillance. |
-| `src/tree.js` | Calcul de l'arbre : générations, placement, tracés SVG. |
-| `src/db.js` | Seul module conscient du backend. |
-| `src/app.jsx` | Unique détenteur de l'état ; délègue à `model.js`. |
-| `src/ui/` | Design atomique (`atoms.jsx`, `molecules.jsx`). |
-| `src/components/` | Les vues, qui composent les atomes. |
+| `src/model.js` | Cœur du modèle, **pur** : relations, dates déduites, cohérence. |
+| `src/brouillon.js` | L'événement en cours de saisie : préparation, contrôles, application. |
+| `src/tree.js` | Générations, ordre, positions, géométrie des liens. |
+| `src/ordre.js` | Améliore l'ordre des rangées : longueur des traits, croisements, aînés à gauche. |
+| `src/familles.js` | Nom de naissance et couleur de chaque famille. |
+| `src/migrations.js` | Étapes et trajets de chacun, déduits des événements ; récit de la carte. |
+| `src/carte.js` | Géométrie de la carte : projection, arcs, regroupements, étiquettes. |
+| `src/navigation.js`, `src/camera.js` | Déplacement au clavier ; zoom et cadrage. |
+| `src/raccourcis.js` | **Seule** table des raccourcis : clavier, barre d'outils et aide la lisent. |
+| `src/trait.js` | Tracé à main levée (rough.js), graine tirée de l'identifiant. |
+| `src/util.js` | Dates en toutes lettres (`lireDate`, `dateLongue`), âge, formatage. |
+| `src/db.js` | Persistance côté navigateur : seul module qui parle au serveur local. |
+| `serveur/` | Fichiers de `data/` (`/api/arbres`) et répertoire de villes hors ligne (`/api/lieux`), servis par Vite. |
+| `src/app.jsx` | Unique détenteur de l'état. Toute commande passe par `faire(action)`. |
+| `src/components/` | Le tableau et ce qui s'y pose. |
 
 `App` se passe en prop `app` à tous les composants — il n'y a ni contexte ni store.
-Les méthodes de `App` (`parents`, `spouses`, `dated`…) ne sont que des façades vers
-`model.js` : **mettre la logique dans `model.js`**, pas dans le composant, sinon elle
-échappe aux tests.
+**Mettre la logique dans un module pur**, pas dans le composant, sinon elle échappe
+aux tests.
 
-### Persistance (`src/db.js`)
+Toute modification passe par `App.modifier()` : c'est ce qui la rend annulable (⌘Z) et
+l'enregistre. Ne jamais appeler `setState({ people… })` directement.
 
-Deux backends derrière la même interface, choisis par la présence de
-`VITE_SUPABASE_URL` / `VITE_SUPABASE_ANON_KEY` :
+## Le design : un tableau blanc
 
-- **Supabase** — PostgreSQL + auth Google, RLS par propriétaire ;
-- **mode local** — `localStorage`, données de démonstration, aucune configuration.
+Un seul écran, à la manière d'Excalidraw ou tldraw. Principes à tenir :
 
-Vite **fige ces variables au moment du build** : après modification, il faut relancer
-un déploiement. Sans elles le build réussit, mais l'app démarre en mode local sans
-authentification — symptôme déroutant.
+- **le trait est l'événement** : une descente est une naissance, une union un mariage ;
+  cliquer un trait ouvre l'événement. Une union sans signe ⚭ se déduit d'un enfant ;
+- **cartes nettes, traits à la main** : `Bricolage Grotesque` pour lire, `Shantell Sans`
+  pour ce qui est « écrit au feutre ». Polices embarquées, aucun appel extérieur ;
+- **couleur = nom de naissance**, neutre si une seule personne le porte. Le bandeau
+  d'une carte se remplit selon la complétude du dossier ;
+- **placement toujours automatique** : on ne déplace pas une carte à la main ;
+- **tout au clavier**, une touche par action. Les chiffres se lisent par `event.code`,
+  à cause d'AZERTY ;
+- le brouillon **se dessine à l'avance** en pointillés : `App.vu()` est l'arbre tel
+  qu'il serait une fois l'événement enregistré.
 
-Les mutations sont **optimistes** : l'état local est mis à jour d'abord, la
-persistance part ensuite sans être attendue. En mode local, `persistLocal()` écrit un
-instantané complet et les fonctions unitaires (`upsertPerson`…) ne font rien.
+La caméra vit hors de l'état Preact (`Tableau.cam`) : déplacer et zoomer ne
+redessinent aucune carte. Sous 62 % (`LOIN`), les cartes ne montrent que le prénom.
+
+## La carte des migrations
+
+Elle ne demande **aucune saisie de plus** : pas d'événement « installation », c'est un
+choix de l'utilisateur. `etapes()` déduit tout de ce qui est déjà là :
+
+- une naissance situe l'enfant **et ses parents**, un décès situe le défunt ;
+- un **mariage ne situe pas** (Las Vegas n'est pas une émigration), un témoin non plus.
+  Seule exception : célébré dans le pays où l'on vit ensuite, après un autre pays, il
+  date la traversée ;
+- un événement `départ` (importé, sans bouton dédié) clôt un séjour à sa date ;
+- à moins de `RAYON_KM`, on n'a pas déménagé : la maternité est dans la ville d'à côté ;
+- entre deux lieux, seule l'arrivée est attestée : `avancement()` ne met en route que
+  dans les dernières années, l'infobulle donne l'intervalle réel.
+
+Un lieu est placé par `lat` / `lon` (`pays`, code à deux lettres, départage les
+homonymes). Rien n'est placé sans l'accord de l'utilisateur : `Situer` propose, d'après
+`all-the-cities`, ou laisse montrer l'endroit sur la carte. Tout est embarqué
+(`src/fond-carte.json`, préparé par `outils/fond-carte.mjs` ; répertoire de villes) : **aucune tuile ni géocodeur en ligne**, ce serait
+envoyer les lieux de la famille à un tiers.
+
+`Carte` et `Tableau` héritent de `Vue` (déplacement, zoom) ; `App.surface()` donne celle
+qui est à l'écran. Le fond est un canevas : en SVG, déplacer la carte coûtait 88 ms par
+image, contre 17.
+
+## Les doutes
+
+`doute` est un texte libre sur une personne, un événement ou un lieu (touche `V`). Il
+s'affiche en post-it, sur la fiche et en coin de carte, et se range avec les incohérences
+sous « à vérifier ». Une incohérence se **calcule**, un doute se **note** : ne pas mélanger
+les deux dans `anomalies()`.
+
+Une date qui n'est pas vraie ne s'enregistre pas : « avant 1655 » donne une date vide et
+une note ; « vers 1760 » donne 1760 et un doute.
+
+## Performances
+
+L'arbre réel compte près de 480 personnes sur 20 générations. À préserver :
+
+- **relations indexées** par liste d'événements (`relations()` dans `model.js`, une
+  `WeakMap`) : ne jamais modifier `events` ou `people` sur place, toujours créer une
+  nouvelle liste ;
+- **placement recalculé seulement si `empreinte()` change** : une note ou un lieu ne
+  replace pas l'arbre ;
+- **seules les cartes proches de l'écran existent** dans la page (`Tableau.visible`), et
+  chaque pièce ne se redessine que si une de ses propriétés change (`Piece`) : ne lui
+  passer que des valeurs simples ou des fonctions stables ;
+- **sous 28 % le tableau se peint sur un canevas** (`LOINTAIN`) ;
+- **la frappe n'attend jamais l'arbre** : `apercu` suit `brouillon` avec 120 ms de retard.
+
+### Persistance (`src/db.js` et `serveur/`)
+
+L'application est **purement locale** : ni compte, ni base distante, ni déploiement.
+Chaque arbre est un fichier `data/<id>.json` — `{ id, name, created_at, people, events,
+places }`, où `events[].parts` est une liste de couples `[idPersonne, rôle]`.
+
+`data/` contient des données personnelles sur des personnes vivantes : le dossier est
+ignoré par git et **ne doit jamais être commité ni publié**.
+
+Les mutations sont **optimistes** : l'état local est mis à jour d'abord, puis
+`App.persist()` envoie un instantané complet. Trois garde-fous à préserver :
+
+- les écritures passent par une **file** dans `db.js`, sinon deux saisies rapprochées
+  se doublent et la dernière est perdue ;
+- chaque écriture porte la **version** (empreinte) du fichier lu ; si le fichier a
+  changé entre-temps — autre onglet, édition à la main —, le serveur refuse (409) et
+  un bandeau affiche « Non enregistré ». On peut donc modifier un fichier de `data/`
+  directement, à condition de recharger la page ensuite ;
+- un fichier **illisible est une erreur**, jamais un arbre vide : on revient à
+  l'accueil, sans quoi la première saisie écraserait des données réparables.
 
 ### Multi-arbres
 
 Chaque arbre est un espace indépendant. `db.setTree(id)` doit être appelé **avant**
-tout accès, toutes les requêtes sont filtrées par `tree_id`. Le dernier arbre ouvert
-est mémorisé dans `localStorage` pour éviter le sélecteur à chaque visite.
-
-Côté SQL, `can_access_tree()` dans `supabase/schema.sql` est le **point d'extension
-unique** des droits : y ajouter le partage (table `tree_members`) n'oblige à toucher
-aucune policy.
+tout accès au contenu. Le dernier arbre ouvert est mémorisé dans `localStorage` pour
+éviter l'accueil à chaque visite.
 
 ### Calcul de l'arbre (`src/tree.js`)
 
 `layoutTree` procède en quatre temps :
 
-1. **Générations** — relaxation bornée (enfant ≥ parent + 1, partenaires alignés).
+1. **Générations** — relaxation bornée (enfant ≥ parent + 1, partenaires alignés), puis
+   chaque souche redescend juste au-dessus de ses enfants.
 2. **Groupes de partenaires** — composantes connexes, pas de simples couples : une
    personne à unions multiples est placée **entre** ses partenaires, sinon un trait de
    couple traverse la carte d'un tiers et la descente vers l'enfant semble en sortir.
@@ -141,10 +218,18 @@ aucune policy.
    montantes. `compterCroisements` arbitre — le barycentre étant une heuristique,
    une passe peut dégrader, seul le meilleur résultat est retenu. Une personne sans
    parents connus n'a pas de score et **conserve sa place**.
-4. **Positions** en pixels.
+   **Puis `ordre.js` améliore l'ensemble**, à la demande de l'utilisateur : *mieux vaut
+   croiser deux traits courts que tirer un trait d'un bord à l'autre*. Il pèse longueur
+   des traits et croisements, déplace des branches entières, et range les frères et sœurs
+   de l'aîné au cadet — ce qui empêche aussi l'arbre de se retourner à chaque ajout.
+   Ne pas revenir à un critère qui ne compterait que les croisements.
+4. **Positions** — à ordre constant, chaque groupe tend vers le milieu de ses parents et
+   de ses enfants ; `repartir` (régression isotone) trouve le meilleur compromis sans
+   violer les écarts.
 
-`treePaths` dérive les tracés indépendamment de la mise en page : trait horizontal
-entre partenaires, descente vers chaque enfant depuis le milieu de ses parents.
+`liensArbre` donne la géométrie des liens. Au-delà de deux unions, tous les partenaires
+ne peuvent pas être voisins : l'union éloignée passe **au-dessus** des cartes et ses
+enfants descendent de sous le partenaire excentré (`ancreUnion`), jamais d'un tiers.
 
 Piège rencontré : la contrainte d'adjacence des couples doit s'appliquer **dès la
 construction initiale**, car la boucle d'optimisation ne démarre pas quand aucun

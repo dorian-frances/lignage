@@ -4,45 +4,87 @@
 //
 // Un « état » est un simple objet { people, events, places }.
 
-export const personById = (state, id) => state.people.find(p => p.id === id)
+const personnes = new WeakMap()
+export function personById({ people }, id) {
+  // La longueur protège d'une liste complétée sur place.
+  let m = personnes.get(people)
+  if (!m || m.size !== people.length) personnes.set(people, m = new Map(people.map(p => [p.id, p])))
+  return m.get(id)
+}
 export const placeById = (state, id) => state.places.find(p => p.id === id)
+
+// Les relations se relisent des centaines de fois par calcul de l'arbre : on les
+// range une fois par liste d'événements. Une modification crée toujours une
+// nouvelle liste (cf. `App.modifier`) ; c'est ce qui invalide l'index. Ne jamais
+// modifier `events` sur place.
+const index = new WeakMap()
+const PARENT = (r) => r === 'père' || r === 'mère'
+const EPOUX = (r) => r === 'époux' || r === 'épouse'
+
+function relations({ events }) {
+  let r = index.get(events)
+  if (r) return r
+  r = { naissance: new Map(), deces: new Map(), enfants: new Map(), conjoints: new Map(), partenaires: new Map(), participe: new Map() }
+  const ranger = (m, cle, v) => { const xs = m.get(cle); if (xs) xs.push(v); else m.set(cle, [v]) }
+  const premier = (m, cle, v) => { if (!m.has(cle)) m.set(cle, v) }
+  const lies = []
+  for (const e of events) {
+    for (const id of new Set(e.parts.map(p => p[0]))) ranger(r.participe, id, e)
+    if (e.type === 'naissance') {
+      const ps = e.parts.filter(p => PARENT(p[1])).map(p => p[0])
+      const enfant = (e.parts.find(p => p[1] === 'enfant') || [])[0]
+      for (const p of e.parts) if (p[1] === 'enfant') premier(r.naissance, p[0], e)
+      if (enfant) for (const p of new Set(ps)) ranger(r.enfants, p, enfant)
+      lies.push(ps)
+    } else if (e.type === 'décès') {
+      for (const p of e.parts) if (p[1] === 'défunt') premier(r.deces, p[0], e)
+    } else if (e.type === 'mariage') {
+      const ps = e.parts.filter(p => EPOUX(p[1])).map(p => p[0])
+      for (const a of new Set(ps)) for (const b of ps) if (a !== b) ranger(r.conjoints, a, b)
+    }
+  }
+  // Les conjoints d'abord, puis l'autre parent d'un même enfant.
+  for (const [a, bs] of r.conjoints) r.partenaires.set(a, new Set(bs))
+  for (const ps of lies) for (const a of ps) for (const b of ps) {
+    if (a === b) continue
+    if (!r.partenaires.has(a)) r.partenaires.set(a, new Set())
+    r.partenaires.get(a).add(b)
+  }
+  index.set(events, r)
+  return r
+}
 
 // Les parents d'une personne : les rôles « père »/« mère » de la naissance où
 // elle figure comme « enfant ».
 export function parentsOf(state, id) {
-  const e = state.events.find(x => x.type === 'naissance' && x.parts.some(p => p[0] === id && p[1] === 'enfant'))
-  return e ? e.parts.filter(p => p[1] === 'père' || p[1] === 'mère').map(p => p[0]) : []
+  const e = naissanceDe(state, id)
+  return e ? e.parts.filter(p => PARENT(p[1])).map(p => p[0]) : []
 }
 
-export function childrenOf(state, id) {
-  return state.events
-    .filter(e => e.type === 'naissance' && e.parts.some(p => p[0] === id && (p[1] === 'père' || p[1] === 'mère')))
-    .map(e => (e.parts.find(p => p[1] === 'enfant') || [])[0])
-    .filter(Boolean)
+export const naissanceDe = (state, id) => relations(state).naissance.get(id)
+export const decesDe = (state, id) => relations(state).deces.get(id)
+
+// 'h', 'f' ou null. À défaut d'être saisi sur la fiche, le sexe se lit dans les
+// rôles tenus : on ne le redemande jamais.
+export function sexeDe(state, id) {
+  const p = personById(state, id)
+  if (p && p.sex) return p.sex
+  for (const e of relations(state).participe.get(id) || []) for (const [qui, role] of e.parts) {
+    if (qui !== id) continue
+    if (role === 'père' || role === 'époux') return 'h'
+    if (role === 'mère' || role === 'épouse') return 'f'
+  }
+  return null
 }
+
+export const childrenOf = (state, id) => [...(relations(state).enfants.get(id) || [])]
 
 // Les conjoints déclarés : uniquement via un mariage.
-export function spousesOf(state, id) {
-  const out = []
-  for (const e of state.events.filter(e => e.type === 'mariage')) {
-    if (!e.parts.some(p => p[0] === id && (p[1] === 'époux' || p[1] === 'épouse'))) continue
-    for (const p of e.parts) {
-      if (p[0] !== id && (p[1] === 'époux' || p[1] === 'épouse')) out.push(p[0])
-    }
-  }
-  return out
-}
+export const spousesOf = (state, id) => [...(relations(state).conjoints.get(id) || [])]
 
 // Les personnes à placer côte à côte dans l'arbre : les conjoints, mais aussi
 // les parents d'un même enfant — un couple existe sans acte de mariage.
-export function partnersOf(state, id) {
-  const out = new Set(spousesOf(state, id))
-  for (const e of state.events.filter(e => e.type === 'naissance')) {
-    const ps = e.parts.filter(p => p[1] === 'père' || p[1] === 'mère').map(p => p[0])
-    if (ps.includes(id)) ps.forEach(p => { if (p !== id) out.add(p) })
-  }
-  return [...out]
-}
+export const partnersOf = (state, id) => [...(relations(state).partenaires.get(id) || [])]
 
 export function siblingsOf(state, id) {
   const ps = parentsOf(state, id)
@@ -52,10 +94,11 @@ export function siblingsOf(state, id) {
   return [...s]
 }
 
+// Une date inconnue n'a pas de place dans une chronologie : elle va à la fin.
+export const parDate = (a, b) => (a.date || '9999').localeCompare(b.date || '9999')
+
 export function eventsOf(state, id) {
-  return state.events
-    .filter(e => e.parts.some(x => x[0] === id))
-    .sort((a, b) => a.date < b.date ? -1 : 1)
+  return [...(relations(state).participe.get(id) || [])].sort(parDate)
 }
 
 // Naissance et décès appartiennent aux événements, pas à la fiche : saisir
@@ -115,18 +158,16 @@ export function completude(state, person, vitals) {
   return { pct, manquants: manquants.map(c => c.label) }
 }
 
+// Ce qu'il vaut la peine de chercher, parmi ce qui manque : on ne part pas en
+// quête du décès d'un vivant, ni d'événements pour faire nombre.
+export const aChercher = (manquants) => manquants.filter(m => m !== 'décès' && m !== 'plus de trois événements')
+
 // ---- tri des personnes ----
 //
 // L'ordre par naissance s'appuie sur les dates *déduites* : trier sur le champ
 // stocké ne classerait rien, puisqu'il est vide pour toute fiche saisie dans
 // l'application. Une personne sans date connue passe en fin de liste, quel que
 // soit le sens — elle n'a pas de place légitime dans une chronologie.
-export const TRIS = [
-  { cle: 'naissance', label: 'naissance' },
-  { cle: 'recent', label: 'plus récents' },
-  { cle: 'alpha', label: 'a → z' }
-]
-
 export function trierPersonnes(people, tri, vitals) {
   const naissance = (p) => (vitals[p.id] || {}).birth || p.birth || null
   const parNom = (a, b) => (a.name || '').localeCompare(b.name || '', 'fr')
@@ -142,30 +183,6 @@ export function trierPersonnes(people, tri, vitals) {
     return na === nb ? parNom(a, b) : (na < nb ? -sens : sens)
   })
 }
-
-// ---- droits sur un arbre ----
-//
-// L'interface s'appuie dessus pour masquer ce qui est interdit, mais elle ne
-// protège rien : la garantie tient aux politiques RLS de `supabase/schema.sql`.
-// Ici on ne fait que refléter la décision de la base.
-
-export const PROPRIETAIRE = 'proprietaire'
-export const EDITEUR = 'editeur'
-export const LECTEUR = 'lecteur'
-
-// L'invitation se fait par adresse : elle vaut avant même que la personne se
-// soit connectée une première fois.
-export function roleSurArbre(tree, membres, utilisateur) {
-  if (!tree) return null
-  if (!utilisateur) return PROPRIETAIRE // mode local : pas de comptes, pas de partage
-  if (tree.owner_id && tree.owner_id === utilisateur.id) return PROPRIETAIRE
-  const courriel = (utilisateur.email || '').toLowerCase()
-  const m = (membres || []).find(x => x.tree_id === tree.id && (x.email || '').toLowerCase() === courriel)
-  return m ? m.role : (tree.owner_id ? null : PROPRIETAIRE)
-}
-
-export const peutEditer = (role) => role === PROPRIETAIRE || role === EDITEUR
-export const peutPartager = (role) => role === PROPRIETAIRE
 
 // ---- contrôles de cohérence ----
 //
@@ -255,7 +272,7 @@ export function anomalies(state, options = {}) {
 
     // Rapport aux parents, par le rôle porté dans la naissance — c'est lui qui
     // dit s'il s'agit du père ou de la mère, pas le champ `sex`.
-    const naissance = state.events.find(e => e.type === 'naissance' && e.parts.some(p => p[0] === personne.id && p[1] === 'enfant'))
+    const naissance = naissanceDe(state, personne.id)
     if (naissance && v.birth) {
       for (const [parentId, role] of naissance.parts.filter(p => p[1] === 'père' || p[1] === 'mère')) {
         const parent = datedPerson(personById(state, parentId), vitals)
@@ -329,3 +346,28 @@ export function detachPerson(state, id) {
     .filter(e => e.parts.length)
   return { people: state.people.filter(p => p.id !== id), events }
 }
+
+// ---- doutes ----
+//
+// Un doute est un texte libre posé sur une personne, un événement ou un lieu :
+// ce que l'on hésite à croire, et pourquoi. Contrairement aux incohérences, rien
+// ne le calcule.
+
+const texteDoute = (x) => ((x && x.doute) || '').trim()
+
+// Tous les doutes, des plus récents aux plus anciens : ceux que la mémoire
+// familiale peut encore lever viennent en premier.
+export function doutes(state, vitals = vitalsIndex(state.events)) {
+  const out = []
+  for (const p of state.people) if (texteDoute(p)) out.push({ kind: 'person', id: p.id, nom: p.name, texte: texteDoute(p), date: datedPerson(p, vitals).birth })
+  for (const e of state.events) if (texteDoute(e)) out.push({ kind: 'event', id: e.id, nom: e.title, texte: texteDoute(e), date: e.date })
+  for (const l of state.places) if (texteDoute(l)) out.push({ kind: 'place', id: l.id, nom: l.name, texte: texteDoute(l), date: null })
+  return out.sort((a, b) => (b.date || '').localeCompare(a.date || ''))
+}
+
+// Ce que sa carte doit signaler : le doute posé sur la personne, et ceux qui
+// pèsent sur sa naissance ou son décès, puisque la carte en affiche les dates.
+export const doutesDe = (state, id) => [
+  { kind: 'person', id, texte: texteDoute(personById(state, id)) },
+  ...[naissanceDe(state, id), decesDe(state, id)].filter(Boolean).map(e => ({ kind: 'event', id: e.id, nom: e.title, texte: texteDoute(e) }))
+].filter(d => d.texte)

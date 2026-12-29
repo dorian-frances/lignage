@@ -2,8 +2,9 @@ import { describe, it, expect } from 'vitest'
 import {
   parentsOf, childrenOf, spousesOf, partnersOf, siblingsOf, eventsOf,
   vitalsIndex, datedPerson, upsertEvent, detachPerson, completude, CRITERES_DOSSIER, anomalies,
-  roleSurArbre, peutEditer, peutPartager, PROPRIETAIRE, EDITEUR, LECTEUR, trierPersonnes
+  trierPersonnes, sexeDe, aChercher, doutes, doutesDe
 } from '../src/model.js'
+import { brouillonDepuis, appliquer } from '../src/brouillon.js'
 
 const personne = (id, name, extra = {}) => ({ id, name, sex: null, birth: null, bp: null, death: null, dp: null, job: null, ...extra })
 
@@ -333,52 +334,6 @@ describe('cohérence — faux positifs à ne pas produire', () => {
   })
 })
 
-describe('droits sur un arbre', () => {
-  const moi = { id: 'u1', email: 'Dorian@Exemple.fr' }
-  const autre = { id: 'u2', email: 'cousine@exemple.fr' }
-  const arbre = { id: 'a1', name: 'famille', owner_id: 'u1' }
-
-  it('reconnaît le propriétaire', () => {
-    expect(roleSurArbre(arbre, [], moi)).toBe(PROPRIETAIRE)
-    expect(peutEditer(roleSurArbre(arbre, [], moi))).toBe(true)
-    expect(peutPartager(roleSurArbre(arbre, [], moi))).toBe(true)
-  })
-
-  it('accorde l’écriture à un éditeur invité, mais pas le partage', () => {
-    const membres = [{ tree_id: 'a1', email: 'cousine@exemple.fr', role: 'editeur' }]
-    expect(roleSurArbre(arbre, membres, autre)).toBe(EDITEUR)
-    expect(peutEditer(EDITEUR)).toBe(true)
-    expect(peutPartager(EDITEUR)).toBe(false)
-  })
-
-  it('limite un lecteur à la consultation', () => {
-    const membres = [{ tree_id: 'a1', email: 'cousine@exemple.fr', role: 'lecteur' }]
-    expect(roleSurArbre(arbre, membres, autre)).toBe(LECTEUR)
-    expect(peutEditer(LECTEUR)).toBe(false)
-    expect(peutPartager(LECTEUR)).toBe(false)
-  })
-
-  it('ignore la casse de l’adresse — Google la renvoie telle que saisie', () => {
-    const membres = [{ tree_id: 'a1', email: 'DORIAN@exemple.FR', role: 'editeur' }]
-    expect(roleSurArbre({ ...arbre, owner_id: 'u9' }, membres, moi)).toBe(EDITEUR)
-  })
-
-  it('ne donne aucun rôle à qui n’est ni propriétaire ni invité', () => {
-    expect(roleSurArbre(arbre, [], autre)).toBe(null)
-    expect(peutEditer(null)).toBe(false)
-  })
-
-  it('ne confond pas les arbres entre eux', () => {
-    const membres = [{ tree_id: 'AUTRE', email: 'cousine@exemple.fr', role: 'editeur' }]
-    expect(roleSurArbre(arbre, membres, autre)).toBe(null)
-  })
-
-  it('laisse tout faire en mode local, où il n’y a pas de comptes', () => {
-    expect(roleSurArbre({ id: 'a1', name: 'local' }, [], null)).toBe(PROPRIETAIRE)
-    expect(peutEditer(roleSurArbre({ id: 'a1' }, [], null))).toBe(true)
-  })
-})
-
 describe('tri des personnes', () => {
   const s = () => {
     const e = etat()
@@ -419,4 +374,62 @@ describe('tri des personnes', () => {
     trierPersonnes(p, 'alpha', {})
     expect(p.map(x => x.id)).toEqual(avant)
   })
+})
+
+describe('chronologie et recherches', () => {
+  it('met les dates inconnues à la fin, pas au début', () => {
+    const s = etat()
+    s.events.unshift({ id: 'x', type: 'mariage', date: '', place: null, parts: [['moi', 'époux']], title: 'x' }, { id: 'y', type: 'mariage', date: null, place: null, parts: [['moi', 'époux']], title: 'y' })
+    expect(eventsOf(s, 'moi').map(e => e.id)).toEqual(['n1', 'x', 'y'])
+  })
+
+  it('lit le sexe dans les rôles quand la fiche ne le dit pas', () => {
+    expect(sexeDe(etat(), 'pere')).toBe('h')
+    expect(sexeDe(etat(), 'mere')).toBe('f')
+    expect(sexeDe(etat(), 'moi')).toBe(null)
+    expect(sexeDe({ ...etat(), people: [personne('moi', 'x', { sex: 'f' })] }, 'moi')).toBe('f')
+  })
+
+  it('n’envoie pas chercher le décès d’un vivant', () => {
+    expect(aChercher(['lieu de naissance', 'décès', 'plus de trois événements', 'parents'])).toEqual(['lieu de naissance', 'parents'])
+  })
+})
+
+describe('doutes', () => {
+  const s = () => {
+    const e = etat()
+    e.people[1].doute = '  1960 ou 1963 ? '
+    e.people[2].doute = '   '
+    e.events[0].doute = 'Lyon ou Oullins ?'
+    e.events.push({ id: 'm', type: 'mariage', date: '1990-06-01', place: null, title: 'mariage', doute: 'le 1er ou le 11 ?', parts: [['pere', 'époux'], ['mere', 'épouse']] })
+    e.places[0].doute = 'Quel arrondissement ?'
+    return e
+  }
+  it('réunit ceux des personnes, des événements et des lieux, les plus récents d’abord', () => {
+    expect(doutes(s()).map(d => [d.kind, d.id, d.texte])).toEqual([
+      ['event', 'n1', 'Lyon ou Oullins ?'], ['event', 'm', 'le 1er ou le 11 ?'],
+      ['person', 'pere', '1960 ou 1963 ?'], ['place', 'lyon', 'Quel arrondissement ?']
+    ])
+  })
+  it('une carte signale aussi le doute qui pèse sur la date qu’elle affiche', () => {
+    expect(doutesDe(s(), 'moi').map(d => d.id)).toEqual(['n1'])
+    expect(doutesDe(s(), 'pere').map(d => d.texte)).toEqual(['1960 ou 1963 ?'])
+  })
+  it('mais pas celui de la naissance de son enfant, ni celui de son mariage', () => {
+    expect(doutesDe(s(), 'mere')).toEqual([])
+  })
+  it('survit à la correction de l’événement', () => {
+    const e = s()
+    const d = brouillonDepuis(e, e.events[0])
+    expect(appliquer(e, { ...d, note: 'relu' }).events.find(x => x.id === 'n1')).toMatchObject({ note: 'relu', doute: 'Lyon ou Oullins ?' })
+  })
+})
+
+it('les relations suivent les événements : une nouvelle liste, de nouvelles réponses', () => {
+  const e = etat()
+  expect(childrenOf(e, 'pere')).toEqual(['moi', 'soeur'])
+  expect(childrenOf({ ...e, events: e.events.slice(1) }, 'pere')).toEqual(['soeur'])
+  // Ce que l'on reçoit est à soi : le modifier n'altère pas l'index.
+  childrenOf(e, 'pere').push('intrus')
+  expect(childrenOf(e, 'pere')).toEqual(['moi', 'soeur'])
 })

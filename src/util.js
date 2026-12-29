@@ -1,22 +1,14 @@
 // Helpers purs : formatage, surbrillance, identifiants. Aucune dépendance à l'état.
 
-export const EVENT_TYPES = ['naissance', 'mariage', 'décès']
-export const ROLES = ['sujet', 'enfant', 'père', 'mère', 'époux', 'épouse', 'témoin']
-
 // L'arbre est déduit des rôles, pas du type seul : une naissance ne relie
 // l'enfant à ses parents que via « enfant » + « père »/« mère », un couple
-// n'apparaît que via « époux »/« épouse ». On attribue donc le rôle
-// automatiquement selon le type et l'ordre d'ajout, plutôt que de laisser
-// « sujet » — qui ne produit aucun lien.
-const DEFAULT_ROLES = {
+// n'apparaît que via « époux »/« épouse ». Chaque type offre donc des places
+// nommées, dans l'ordre où on les remplit ; toute autre personne est témoin.
+export const PLACES = {
   naissance: ['enfant', 'père', 'mère'],
   mariage: ['époux', 'épouse'],
   décès: ['défunt']
 }
-export const defaultRole = (type, i) => (DEFAULT_ROLES[(type || '').trim().toLowerCase()] || [])[i] || 'témoin'
-
-// Rôles qui font effectivement naître un lien dans l'arbre, par type.
-export const linkingRoles = (type) => DEFAULT_ROLES[(type || '').trim().toLowerCase()] || []
 
 // Un événement ne rejoint l'arbre que si ses rôles sont ceux attendus : sinon
 // il existe bien, mais ne relie personne.
@@ -30,15 +22,6 @@ export const eventLinks = (type, roles) => {
   return true
 }
 
-export const missingRolesHint = (type) => {
-  const t = (type || '').trim().toLowerCase()
-  if (t === 'naissance') return 'les rôles « enfant » et « père » ou « mère »'
-  if (t === 'mariage') return 'deux personnes avec les rôles « époux » et « épouse »'
-  return ''
-}
-
-export const ini = (n) => n ? n.split(' ').map(w => w[0]).join('').slice(0, 2).toUpperCase() : ''
-export const fmt = (d) => d ? d.split('-').join('.') : '—'
 export const yr = (d) => d ? d.slice(0, 4) : ''
 export const life = (p) => p.birth ? yr(p.birth) + '–' + (p.death ? yr(p.death) : '') : '—'
 // Découpe une date partielle : « 1999 », « 1999-12 » ou « 1999-12-11 ».
@@ -48,6 +31,8 @@ const dateParts = (d) => {
 }
 
 const isoToday = (now) => `${now.getFullYear()}-${now.getMonth() + 1}-${now.getDate()}`
+
+const AGE_MAX_VIVANT = 115
 
 // Âge révolu : on retire une année tant que l'anniversaire de l'année en cours
 // n'est pas passé. Une date partielle (l'année seule) ne permet qu'un ordre de
@@ -62,24 +47,10 @@ export const age = (p, now = new Date()) => {
   const comparable = nm != null && fm != null
   if (comparable && (fm < nm || (fm === nm && nj != null && fj != null && fj < nj))) n -= 1
   if (n < 0) return '—'
+  // Sans décès connu, personne n'a 187 ans : on ignore seulement quand il est mort.
+  if (!p.death && n > AGE_MAX_VIVANT) return '—'
 
-  return (comparable ? '' : '≈ ') + n + ' ans' + (p.death ? ' (au décès)' : '')
-}
-
-// Découpe un nom en lignes d'au plus `max` caractères, aux espaces. Un nom
-// n'est jamais tronqué : un mot plus long que `max` occupe sa ligne entière et
-// déborde plutôt que de perdre des lettres — mieux vaut une carte un peu large
-// qu'un patronyme amputé. Sert à dimensionner les cartes du graphe des liens.
-export const wrapLabel = (text, max = 16) => {
-  const mots = (text || '').trim().split(/\s+/).filter(Boolean)
-  if (!mots.length) return []
-  const lignes = [mots[0]]
-  for (const mot of mots.slice(1)) {
-    const i = lignes.length - 1
-    if (lignes[i].length + 1 + mot.length <= max) lignes[i] += ' ' + mot
-    else lignes.push(mot)
-  }
-  return lignes
+  return (comparable ? '' : '≈ ') + n + ' ans'
 }
 
 // Découpe `text` autour de la première occurrence de `q` (pour surbrillance).
@@ -90,18 +61,55 @@ export const hl = (text, q) => {
   return { a: text.slice(0, i), b: text.slice(i, i + q.length), c: text.slice(i + q.length) }
 }
 
+// Un nom saisi tout en capitales se lit mal au milieu d'une phrase.
+export const nomLieu = (l) => l.name !== l.name.toUpperCase() ? l.name
+  : l.name.toLowerCase().replace(/(^|[\s'’-])(\p{L})/gu, (_, a, b) => a + b.toUpperCase())
+
 export const slug = (n) => n.toLowerCase().normalize('NFD').replace(/[^a-z0-9]+/g, '').slice(0, 12) + '_' + Math.random().toString(36).slice(2, 7)
 
-// Masque AAAA-MM-JJ : on ne garde que les chiffres et les tirets se placent
-// d'eux-mêmes. Comme aucun tiret n'est ajouté avant le chiffre qui le suit,
-// l'effacement arrière les retire sans blocage. Une date partielle (l'année
-// seule, ou année-mois) reste valide : c'est courant en généalogie.
-export const maskDate = (raw) => {
-  const d = (raw || '').replace(/\D/g, '').slice(0, 8)
-  if (d.length <= 4) return d
-  if (d.length <= 6) return d.slice(0, 4) + '-' + d.slice(4)
-  return d.slice(0, 4) + '-' + d.slice(4, 6) + '-' + d.slice(6)
+// ---- dates en toutes lettres ----
+
+const MOIS = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre']
+const sansAccent = (t) => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+
+// « 4 novembre 1916 », « juillet 1970 » ou « 1970 » selon ce que l'on sait.
+export const dateLongue = (d) => {
+  const [y, m, j] = dateParts(d)
+  if (y == null) return ''
+  return [j ? (j === 1 ? '1er' : j) : null, m ? MOIS[m - 1] : null, y].filter(Boolean).join(' ')
 }
+// Avec sa préposition, pour s'insérer dans une phrase : « le 4 novembre 1916 ».
+export const quand = (d) => d ? ((d.split('-').length > 2 ? 'le ' : 'en ') + dateLongue(d)) : ''
+
+const joursDansMois = (y, m) => new Date(Date.UTC(y, m, 0)).getUTCDate()
+
+// Lit une date comme on l'écrit — « 25/08/1922 », « 25 août 1922 », « août
+// 1922 », « 1922 », « 1922-08-25 », « 19220825 » — et la rend en AAAA-MM-JJ,
+// partielle si elle l'est. `null` quand elle est incompréhensible ou impossible :
+// mieux vaut redemander que d'enregistrer un 31 février.
+export const lireDate = (texte) => {
+  const t = sansAccent((texte || '').trim()).replace(/^(le|en)\s+/, '')
+  if (!t) return ''
+  let y, m, j, x
+  if ((x = /^(\d{4})(?:[-/. ](\d{1,2})(?:[-/. ](\d{1,2}))?)?$/.exec(t))) [, y, m, j] = x
+  else if ((x = /^(\d{4})(\d{2})(\d{2})?$/.exec(t))) [, y, m, j] = x
+  else if ((x = /^(?:(\d{1,2})[-/. ])?(\d{1,2})[-/. ](\d{4})$/.exec(t))) [, j, m, y] = x
+  else if ((x = /^(?:(\d{1,2})(?:er)?\s+)?([a-z]{3,})\.?\s+(\d{4})$/.exec(t))) {
+    const trouves = MOIS.map(sansAccent).map((n, i) => [n, i + 1]).filter(([n]) => n.startsWith(x[2]))
+    if (trouves.length !== 1) return null
+    ;[, j, , y] = x
+    m = trouves[0][1]
+  } else return null
+  if (m != null && (+m < 1 || +m > 12)) return null
+  if (j != null && (+j < 1 || +j > joursDansMois(+y, +m))) return null
+  return [y, m, j].filter(v => v != null).map((v, i) => i ? String(+v).padStart(2, '0') : v).join('-')
+}
+
+// « de Carole », « d'Inès ».
+export const de = (nom) => (/^[aeiouh]/.test(sansAccent(nom || '')) ? "d'" : 'de ') + nom
+
+// « Anne », « Anne et Paul », « Anne, Paul et Zoé ».
+export const liste = (xs) => xs.length < 2 ? xs.join('') : xs.slice(0, -1).join(', ') + ' et ' + xs[xs.length - 1]
 
 // Callback-ref : focus au montage (autofocus fiable en rendu dynamique).
 export const focusRef = (el) => { if (el && !el.__focused) { el.__focused = true; el.focus() } }
